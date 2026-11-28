@@ -1,0 +1,13 @@
+# Edição TikTok Shop
+
+Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão em `GUIA_EDICAO.md`). Aqui ficam só as diferenças do TikTok.
+
+## Seta para o carrinho laranja (28/11)
+- `seta_carrinho.py`: seta laranja que balança e aponta para o link do produto, no canto inferior esquerdo (ponta em y≈1478 de 1920, x≈175). Vem com o texto "clica aqui no / CARRINHO LARANJA 🛒" no estilo D.
+- No config: `["SETA|linha em itálico|LINHA EM CAIXA ALTA", ini, fim]`. Copiar `seta_carrinho.py` para `scripts/edicao/` e usar o `renderizar_reel.py` desta pasta, que trata o item `SETA|`.
+- Enquanto a seta aparece, a legenda sobe para `CAP_Y2=960` (`CAP_RANGES` com os trechos da seta) para não colar no texto da seta.
+- No TikTok não tem "Comenta QUERO": o CTA é a seta, junto com a fala "clica aqui no carrinho laranja".
+- Área coberta pelo TikTok: link do produto, @ e legenda a partir de y≈1490; botões na coluna x>950. `mock_tiktok.py` simula essa área num quadro para conferir.
+
+## Vídeos
+- `cea_vestido_listrado/`: vestido listrado C&A (blocos, palavras e config). Seta em 3 momentos: "campeão de vendas", "o desconto vai pro carrinho" e o CTA final.
