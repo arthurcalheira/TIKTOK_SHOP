@@ -11,3 +11,5 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 
 ## Vídeos
 - `cea_vestido_listrado/`: vestido listrado C&A (blocos, palavras e config). Seta em 3 momentos: "campeão de vendas", "o desconto vai pro carrinho" e o CTA final.
+- `renner_jeans_premium/` e `renner_calca_reta_vestida/` (29/11): calça reta premium Renner (Drive "Calça reta premium"). Vídeo de calça: na parte vestida, textos na blusa (destaques y=880, legenda 1080) e `SEM_ZOOM`. Na parte com as calças na mão, legenda em 1180 e destaques em 1330. Variáveis de render em `render_ambos.sh`.
+- Gancho no estilo mais natural para o TikTok: 1ª linha em caixa alta (Montserrat) + pergunta em itálico, sem a marca gigante.
