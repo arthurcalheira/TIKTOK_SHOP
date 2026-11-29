@@ -15,3 +15,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - Gancho no estilo mais natural para o TikTok: 1ª linha em caixa alta (Montserrat) + pergunta em itálico, sem a marca gigante.
 - `renner_calca_reta/`: calça reta premium Renner (29/11), trecho do vídeo "conjuntos pra não errar". Vídeo de calça: textos na blusa (880), legenda 1080, sem zoom. Seta em 2 momentos ("veste bem demais" e o fim); como ela não fala o CTA, a seta final fica no congelamento de 2 s.
 - O `renderizar_reel.py` do `analise-conteudos` já trata `SETA|` (29/11) e tem `seta_carrinho.py`: não precisa mais copiar daqui.
+- `vestido_concha/` (29/11): vestido estampa de concha no provador, direto na máxima. Peça clara (`SOMBRA=1.6`); seta na alça e no fim.

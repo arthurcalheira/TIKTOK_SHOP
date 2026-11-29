@@ -1,0 +1,1 @@
+CAP_FROM=4.27 SOMBRA=1.6 CAP_Y2=960 CAP_RANGES='[[9.4,12.22],[20.6,99]]' renderizar_reel.py cut.mov cut_words.json yunet.onnx master.mp4
