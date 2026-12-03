@@ -208,33 +208,7 @@ def sync_and_list_products(
         except Exception:  # noqa: BLE001
             pass
 
-    products: list[dict[str, Any]] = []
-    for item in raw_items:
-        pid = item.get("product_id") or item.get("id") or ""
-        title = item.get("product_title") or item.get("title") or item.get("name") or str(pid)
-        raw_price = item.get("price") or item.get("sale_price") or item.get("display_price") or ""
-        if isinstance(raw_price, dict):
-            currency = raw_price.get("currency") or ""
-            amount = (
-                raw_price.get("sale_price")
-                or raw_price.get("formatted")
-                or raw_price.get("amount")
-                or raw_price.get("min_price")
-                or raw_price.get("original_price")
-                or ""
-            )
-            price_str = f"{currency} {amount}".strip()
-        else:
-            price_str = str(raw_price) if raw_price else ""
-        products.append(
-            {
-                "product_id": str(pid),
-                "product_title": str(title),
-                "price": price_str,
-                "source": item.get("source") or source or "showcase",
-            }
-        )
-
+    products = [_normalize_creatok_product(item, default_source=source or "showcase") for item in raw_items]
     return {
         "connection_uid": uid,
         "sync_tracking_id": sync_tracking_id,
@@ -243,29 +217,152 @@ def sync_and_list_products(
     }
 
 
+def _extract_product_image(item: dict[str, Any]) -> str:
+    """Extracts the primary product photo URL from any CreatOK / TikTok Shop product shape."""
+    direct_keys = (
+        "image_url",
+        "main_image_url",
+        "cover_url",
+        "thumbnail_url",
+        "thumb_url",
+        "img_url",
+        "pic_url",
+        "product_image",
+        "image",
+        "cover",
+    )
+    for k in direct_keys:
+        val = item.get(k)
+        if isinstance(val, str) and val.startswith("http"):
+            return val
+        if isinstance(val, dict):
+            for subk in ("url", "thumb_url", "src"):
+                sv = val.get(subk)
+                if isinstance(sv, str) and sv.startswith("http"):
+                    return sv
+            for listk in ("url_list", "urls", "thumb_urls"):
+                lv = val.get(listk)
+                if isinstance(lv, list) and lv and isinstance(lv[0], str) and lv[0].startswith("http"):
+                    return lv[0]
+
+    for list_key in ("main_images", "images", "product_images", "thumbnails", "pictures"):
+        arr = item.get(list_key)
+        if isinstance(arr, list):
+            for entry in arr:
+                if isinstance(entry, str) and entry.startswith("http"):
+                    return entry
+                if isinstance(entry, dict):
+                    for subk in ("url", "thumb_url", "image_url", "src"):
+                        sv = entry.get(subk)
+                        if isinstance(sv, str) and sv.startswith("http"):
+                            return sv
+                    for listk in ("url_list", "urls", "thumb_urls"):
+                        lv = entry.get(listk)
+                        if isinstance(lv, list) and lv and isinstance(lv[0], str) and lv[0].startswith("http"):
+                            return lv[0]
+
+    # Deep fallback: find first likely image URL inside nested metadata
+    def _scan(obj: Any, depth: int = 0) -> str:
+        if depth > 3:
+            return ""
+        if isinstance(obj, str) and obj.startswith("http"):
+            low = obj.lower()
+            if any(tok in low for tok in (".jpg", ".jpeg", ".png", ".webp", "tiktokcdn", "ibytedtos", "image", "tos-")):
+                return obj
+        elif isinstance(obj, dict):
+            for v in obj.values():
+                found = _scan(v, depth + 1)
+                if found:
+                    return found
+        elif isinstance(obj, list):
+            for v in obj[:5]:
+                found = _scan(v, depth + 1)
+                if found:
+                    return found
+        return ""
+
+    return _scan(item)
+
+
+_PT_STOPWORDS = {"de", "da", "do", "das", "dos", "e", "em", "com", "para", "pra", "no", "na", "o", "a"}
+
+
+def _meaningful_tokens(text: str) -> set[str]:
+    return {t for t in slugify(text).split("-") if len(t) > 1 and t not in _PT_STOPWORDS}
+
+
+    # (helper functions end)
+
+
+def _normalize_creatok_product(item: dict[str, Any], default_source: str = "showcase") -> dict[str, Any]:
+    pid = item.get("product_id") or item.get("id") or ""
+    title = item.get("product_title") or item.get("title") or item.get("name") or str(pid)
+    raw_price = item.get("price") or item.get("sale_price") or item.get("display_price") or ""
+    if isinstance(raw_price, dict):
+        currency = raw_price.get("currency") or ""
+        amount = (
+            raw_price.get("sale_price")
+            or raw_price.get("formatted")
+            or raw_price.get("amount")
+            or raw_price.get("min_price")
+            or raw_price.get("original_price")
+            or ""
+        )
+        price_str = f"{currency} {amount}".strip()
+    else:
+        price_str = str(raw_price) if raw_price else ""
+
+    shop_obj = item.get("shop") if isinstance(item.get("shop"), dict) else {}
+    shop_name = (
+        item.get("shop_name")
+        or item.get("seller_name")
+        or item.get("store_name")
+        or shop_obj.get("name")
+        or ""
+    )
+    return {
+        "product_id": str(pid),
+        "product_title": str(title),
+        "price": price_str,
+        "image_url": _extract_product_image(item),
+        "shop_name": str(shop_name),
+        "source": item.get("source") or default_source,
+    }
+
+
 def auto_match_piece_product(piece_name: str, products: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Fuzzy-matches a Drive folder piece name (e.g. 'Calça Aladim') to Fran's Showcase product."""
+    """
+    Safely fuzzy-matches a Drive folder piece name (e.g. 'Calça Aladim') to Fran's Showcase product.
+    Refuses to auto-link when confidence is low (<0.68) or when two products tie closely (ambiguous),
+    avoiding attaching the wrong TikTok Shop cart item!
+    """
     if not products:
         return None
-    target_tokens = set(slugify(piece_name).split("-"))
+    target_tokens = _meaningful_tokens(piece_name)
     target_norm = slugify(piece_name)
+    if not target_tokens:
+        return None
 
-    best_score = 0.0
-    best_item: dict[str, Any] | None = None
+    scored: list[tuple[float, dict[str, Any]]] = []
     for prod in products:
         title = str(prod.get("product_title") or prod.get("title") or "")
         p_norm = slugify(title)
-        p_tokens = set(p_norm.split("-"))
+        p_tokens = _meaningful_tokens(title)
         overlap = len(target_tokens & p_tokens) / max(len(target_tokens), 1)
         seq = SequenceMatcher(None, target_norm, p_norm).ratio()
         score = (overlap * 0.65) + (seq * 0.35)
         if target_norm and target_norm in p_norm:
-            score += 0.3
-        if score > best_score:
-            best_score = score
-            best_item = prod
+            score += 0.25
+        scored.append((score, prod))
 
-    return best_item if best_score >= 0.42 else None
+    scored.sort(key=lambda x: x[0], reverse=True)
+    best_score, best_item = scored[0]
+    if best_score < 0.68:
+        return None
+    if len(scored) > 1 and (best_score - scored[1][0]) < 0.08:
+        # Ambiguous (e.g., two very similar dresses) -> let user pick visually with photo
+        return None
+    return best_item
 
 
 def fetch_tokchart_brazil(limit: int = 12) -> list[dict[str, Any]]:

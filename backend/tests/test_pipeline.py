@@ -478,8 +478,16 @@ def test_sqlite_auto_migration_adds_creatok_columns(tmp_path: Path):
 def test_creatok_auto_match_and_shop_envelope_voice_protection():
     from datetime import timedelta
     from app.services.delivery.creatok_publisher import (
+        _extract_product_image,
         auto_match_piece_product,
         build_creatok_shop_envelope,
+    )
+
+    # Image extraction across common TikTok Shop / CreatOK payload shapes
+    assert _extract_product_image({"image_url": "https://cdn.example.com/a.jpg"}) == "https://cdn.example.com/a.jpg"
+    assert (
+        _extract_product_image({"main_images": [{"url_list": ["https://p16-oec-va.ibyteimg.com/tos-maliva/dress.webp"]}]})
+        == "https://p16-oec-va.ibyteimg.com/tos-maliva/dress.webp"
     )
 
     catalog = [
@@ -497,6 +505,23 @@ def test_creatok_auto_match_and_shop_envelope_voice_protection():
 
     no_match = auto_match_piece_product("Bota Couro Caramelo Inverno", catalog)
     assert no_match is None
+
+    # Must NOT link wrong-color dress
+    wrong_color = auto_match_piece_product(
+        "Vestido preto",
+        [{"product_id": "99", "product_title": "Vestido Longo Azul Fluido"}],
+    )
+    assert wrong_color is None
+
+    # Must NOT guess when two black dresses tie closely (leaves for visual photo confirmation)
+    ambiguous = auto_match_piece_product(
+        "Vestido preto",
+        [
+            {"product_id": "101", "product_title": "Vestido Preto Curto Tubinho"},
+            {"product_id": "102", "product_title": "Vestido Preto Longo Fenda"},
+        ],
+    )
+    assert ambiguous is None
 
     future_dt = datetime.now(timezone.utc) + timedelta(days=3)
     sample_music = {"music_id": "7412345678", "title": "Aesthetic Fashion BR"}

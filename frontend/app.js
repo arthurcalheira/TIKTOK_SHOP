@@ -563,22 +563,65 @@ window.openCreatokProductModal = async function (pieceId, refresh = false, query
     const products = res.products || [];
     state.creatokProducts = products;
 
+    const firstSb = piece && (piece.assets || []).find((a) => a.storyboard_url);
+    const currentLinkedHtml =
+      piece && piece.creatok_product_id
+        ? `<div class="asset-row" style="margin-bottom:10px; background:var(--sage-soft); border:1px solid var(--sage)">
+             <div style="min-width:0; flex:1">
+               <span class="tag tag-sage">Vinculado atualmente</span>
+               <strong style="display:block; margin-top:4px">${esc(piece.creatok_product_title || piece.creatok_product_id)}</strong>
+               <span class="var-code">ID: ${esc(piece.creatok_product_id)}</span>
+             </div>
+             <button class="btn btn-ghost btn-sm" onclick="unlinkPieceCreatokProduct(${pieceId})">Desvincular</button>
+           </div>`
+        : "";
+
+    const refVisualHtml = firstSb
+      ? `<div style="margin-bottom:12px; padding:10px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface-subtle)">
+           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px">
+             <span class="field-label">Peça gravada pela Fran (${esc(piece.name)}) — compare com a foto do produto abaixo</span>
+             <a class="btn btn-ghost btn-sm" href="${esc(firstSb.storyboard_url)}" target="_blank" rel="noopener">Abrir Storyboard</a>
+           </div>
+           <img src="${esc(firstSb.storyboard_url)}" alt="Storyboard ${esc(piece.name)}" style="width:100%; max-height:170px; object-fit:cover; border-radius:var(--radius-sm); border:1px solid var(--border)" />
+         </div>`
+      : "";
+
     const listHtml = products.length
       ? products
-          .map(
-            (prod, idx) => `
-          <div class="asset-row">
-            <div style="min-width:0; flex:1">
-              <strong style="display:block; font-size:13px">${esc(prod.product_title)}</strong>
-              <span class="var-code">ID: ${esc(prod.product_id)}${prod.price ? ` · ${esc(prod.price)}` : ""}</span>
-            </div>
-            <button class="btn btn-primary btn-sm" onclick="linkPieceToCreatokProduct(${pieceId}, ${idx})">Vincular</button>
-          </div>`
-          )
+          .map((prod, idx) => {
+            const isCurrent = piece && piece.creatok_product_id === prod.product_id;
+            const thumbHtml = prod.image_url
+              ? `<a href="${esc(prod.image_url)}" target="_blank" rel="noopener" title="Abrir foto do produto em tamanho real" style="flex-shrink:0">
+                   <img src="${esc(prod.image_url)}" alt="${esc(prod.product_title)}" style="width:64px; height:64px; object-fit:cover; border-radius:8px; border:1px solid var(--border); display:block" />
+                 </a>`
+              : `<div style="width:64px; height:64px; border-radius:8px; border:1px dashed var(--border-strong); display:grid; place-items:center; font-size:10px; color:var(--ink-muted); flex-shrink:0">Sem foto</div>`;
+            const metaBits = [
+              prod.price ? `<strong>${esc(prod.price)}</strong>` : "",
+              prod.shop_name ? esc(prod.shop_name) : "",
+              `ID: ${esc(prod.product_id)}`,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return `
+              <div class="asset-row" style="gap:12px; padding:10px; ${isCurrent ? "border:1px solid var(--sage); background:var(--sage-soft)" : ""}">
+                ${thumbHtml}
+                <div style="min-width:0; flex:1">
+                  <strong style="display:block; font-size:13px; line-height:1.3">${esc(prod.product_title)}</strong>
+                  <div class="var-code" style="margin-top:3px">${metaBits}</div>
+                </div>
+                ${
+                  isCurrent
+                    ? `<span class="tag tag-sage">Vinculado</span>`
+                    : `<button class="btn btn-primary btn-sm" onclick="linkPieceToCreatokProduct(${pieceId}, ${idx})">Vincular</button>`
+                }
+              </div>`;
+          })
           .join("")
       : `<p class="muted">Nenhum produto encontrado na vitrine. Clique em "Sincronizar Vitrine" ou adicione produtos à vitrine da Fran no TikTok Shop.</p>`;
 
     bodyEl.innerHTML = `
+      ${currentLinkedHtml}
+      ${refVisualHtml}
       <div class="toolbar" style="margin-bottom:12px">
         <div class="toolbar-filters" style="flex:1">
           <input type="text" id="creatok-prod-search" value="${esc(query)}" placeholder="Buscar produto na vitrine..." style="min-width:220px" />
@@ -586,13 +629,28 @@ window.openCreatokProductModal = async function (pieceId, refresh = false, query
         </div>
         <button class="btn btn-secondary btn-sm" onclick="openCreatokProductModal(${pieceId}, true, document.getElementById('creatok-prod-search').value.trim())">Sincronizar Vitrine</button>
       </div>
-      <div class="asset-list" style="max-height:420px">${listHtml}</div>
+      <div class="asset-list" style="max-height:380px">${listHtml}</div>
     `;
   } catch (err) {
     bodyEl.innerHTML = `
       <p class="tag tag-danger">${esc(err.message)}</p>
       <p class="muted" style="margin-top:10px">Verifique se o <code>@creatok/cli</code> está autenticado na VPS (<code>creatok auth login --no-browser</code>).</p>
     `;
+  }
+};
+
+window.unlinkPieceCreatokProduct = async function (pieceId) {
+  try {
+    await api(`/api/pieces/${pieceId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ creatok_product_id: "", creatok_product_title: "" }),
+    });
+    toast("Vínculo removido. Escolha o produto correto abaixo.");
+    await Promise.all([loadPieces(), loadSchedule()]);
+    window.openCreatokProductModal(pieceId, false);
+  } catch (err) {
+    toast(err.message, true);
   }
 };
 
