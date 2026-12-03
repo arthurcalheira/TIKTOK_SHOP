@@ -80,14 +80,14 @@ Gere um arquivo JSON (ex: `data/work/edit_plan.json`) obedecendo rigorosamente o
       "remove_silences": true,
       "subtitles_enabled": true,
       "zoom_factor": 1.0,
-      "hook_text": "Olha o caimento dessa calça aladim no corpo",
-      "hook_duration_sec": 2.8,
+      "hook_text": "parece loja cara | CALÇA ALADIM | tecido fluido no corpo",
+      "hook_duration_sec": 3.0,
       "overlay_phrase": null,
-      "cta_text": "Deixei no carrinho laranja 👇",
+      "cta_text": "clica aqui no | CARRINHO LARANJA",
       "caption": "calça aladim fluida que veste super bem e deixa o look arrumado sem esforço. deixei o link certinho aqui no carrinho 👇",
       "hashtags": ["#calcaaladim", "#modafeminina", "#tiktokshopbrasil", "#achadinhostiktokshop", "#provadorreal"],
       "product_search_hint": "Calça Aladim feminina",
-      "suggested_sounds": ["Áudio aesthetic fashion (colocar em 3% de volume no app)"],
+      "suggested_sounds": ["Voz limpa da Fran (sem música por cima)"],
       "segments": [
         {
           "asset_id": 1,
@@ -99,23 +99,28 @@ Gere um arquivo JSON (ex: `data/work/edit_plan.json`) obedecendo rigorosamente o
           "asset_id": 2,
           "start_sec": 0.4,
           "end_sec": 6.2,
-          "zoom": 1.05
+          "zoom": 1.0
         }
       ],
-      "creative_notes": "Abre direto no movimento da cintura; corta 1.2s iniciais arrumando câmera."
+      "creative_notes": "Abre direto na fala/movimento; velocidade 1.2x automática nos falados; sem zoom por ser calça."
     }
   ]
 }
 ```
 
-#### Checklist Obrigatório de Qualidade Criativa (Anti-Repetição + Moda Chic):
+#### Checklist Obrigatório de Qualidade Criativa (Padrão Oficial da Fran — `analise-conteudos` + Anti-Repetição):
+- **Identidade Visual Estilo D + Gancho Estilo 2 da Fran (já aplicado automaticamente pelo motor FFmpeg/Pillow):**
+  - **Gancho (`hook_text`):** escreva no formato `"frase cursiva | DESTAQUE EM CAIXA ALTA | apoio opcional"` (ex.: `"parece loja cara | VESTIDO PRETO | caimento impecável"`). O motor renderiza a 1ª linha em **Great Vibes**, a 2ª em **Montserrat 800** caixa alta com espaçamento largo e a 3ª em **Montserrat 600** — tudo **branco com sombra suave, sem caixa atrás**!
+  - **Destaque visual (`overlay_phrase`, nos vídeos visuais):** escreva no formato `"FATO EM CAIXA ALTA | linha de apoio itálica"` (ex.: `"MODELAGEM E TECIDO PREMIUM | ajusta super bem no corpo"` — renderizado em **Montserrat 800 + Cormorant Garamond Itálico 700**). Só fatos reais (tecido, caimento, forro, elastano, bolso).
+  - **CTA TikTok Shop (`cta_text`):** escreva no formato `"linha itálica | CARRINHO LARANJA"` (ex.: `"clica aqui no | CARRINHO LARANJA"` ou `"a calça está no | CARRINHO LARANJA"`). O motor desenha a **seta laranja `#FF7A1A` animada balançando** direto para o carrinho laranja no canto inferior esquerdo + ícone de carrinho! **NUNCA usar "Comenta QUERO" nem cupom de desconto na tela no TikTok Shop.**
+  - **Legendas (vídeos falados):** Montserrat 58 px branca com sombra suave, 3 palavras por bloco, sem palavra amarela nem caixas, escondida durante o gancho e desviando automaticamente da seta laranja (`y=960`).
+  - **Velocidade & Vídeo de Calça/Saia:** vídeos falados (`clean_voice`) rodam automaticamente a **1,2x** (pedido fixo da Fran); peças de baixo (`calça`, `saia`, `short`, `wide leg`, `pantalona`, `ballon`) sobem textos para a altura da blusa (`y=880`, legenda `y=1080`) e **desligam o zoom automaticamente** para mostrar a peça inteira!
+  - **Grafias da Fran:** usar `Petit` (nunca "petite") e `Ballon` (para calça barrel). **Nunca incluir críticas negativas ao produto.**
 - **Mínimo 3 variações genuinamente distintas por peça** (quando houver material suficiente) para abastecer a cadência de **4 a 6 vídeos/dia**:
   - **V1:** Melhor versão principal (`talking_head` de 21–35s se houver fala, ou `visual_tryon` completo se for silencioso).
-  - **V2:** Versão curta de alcance (`visual_tryon` de 8–12s, `audio_mode: "mute_for_trending"`, começando por outro timestamp/ângulo + frase hook forte + cortes de ~1.5–2.0s).
-  - **V3:** Ângulo alternativo (`detail_closeup` ou `problem_solution`, duração diferente, ordem de clipes diferente, zoom sutil `1.04–1.08`, foco em tecido/combinação/objeção).
-- **Hook em 0.0s:** sempre cortar lixo inicial (ajuste de celular, silêncio, "oi gente").
-- **Estética Moda Fashion / Achadinho Chic:** frases limpas, naturais, em português fluente do Brasil, sem exageros nem promessas proibidas pelo TikTok Shop.
-- **Safe Zones:** hooks curtos (máx. 8–9 palavras) para caber em 2 linhas acima da zona de botões e do carrinho laranja.
+  - **V2:** Versão curta de alcance (`visual_tryon` de 8–12s, `audio_mode: "mute_for_trending"`, começando por outro timestamp/ângulo + gancho Estilo 2 + destaque Estilo D).
+  - **V3:** Ângulo alternativo (`detail_closeup` ou `problem_solution`, duração diferente, ordem de clipes diferente, foco em tecido/acabamento/caimento).
+- **Hook em 0.0s (sem pose parada):** sempre cortar lixo inicial (ajuste de celular, silêncio, entrada no quadro, "oi gente", pose parada para capa).
 - **Proteção da Voz da Fran:** vídeos `clean_voice` (falados) NUNCA recebem música da biblioteca CreatOK por cima da fala; apenas vídeos `mute_for_trending` (visuais) recebem `selected_music` automática.
 - **Feedback Loop:** sempre priorize os padrões que apareceram como vencedores em `analytics_summary.json`!
 

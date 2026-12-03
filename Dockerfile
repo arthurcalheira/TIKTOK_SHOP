@@ -22,6 +22,7 @@ COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -r /app/backend/requirements.txt
 
+COPY assets /app/assets
 COPY config /app/config
 COPY docs /app/docs
 COPY skills /app/skills

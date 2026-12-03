@@ -11,14 +11,24 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings, load_playbook_rules
 from app.models import Piece, RawAsset, VideoVariation
+from app.services.fran_graphics import (
+    _normalize_ascii,
+    is_lower_body_piece,
+    render_fran_cart_arrow_pngs,
+    render_fran_highlight_png,
+    render_fran_hook_png,
+    resolve_fonts_dir,
+)
 from app.services.subtitles import TimelineMapping, build_ass_subtitles, map_words_to_output_timeline
 from app.services.transcriber import compute_speech_intervals
 from app.services.utils import slugify
 
 logger = logging.getLogger(__name__)
 
+LIGHT_OUTFIT_KEYWORDS = ("branco", "branca", "off white", "off-white", "creme", "manteiga", "bege", "champanhe")
 
-@lru_cache(maxsize=1)
+
+@lru_cache(maxsize=8)
 def _ffmpeg_has_filter(filter_name: str) -> bool:
     proc = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True)
     return f" {filter_name} " in (proc.stdout or "")
@@ -34,6 +44,7 @@ def _expand_segments_with_silence_removal(
     assets_map: dict[int, RawAsset],
     remove_silences: bool,
     pad_sec: float = 0.08,
+    allow_zoom: bool = True,
 ) -> list[dict[str, Any]]:
     """Splits segments into speech-active sub-segments when remove_silences=True."""
     if not remove_silences:
@@ -54,15 +65,18 @@ def _expand_segments_with_silence_removal(
         active = compute_speech_intervals(dur, silences, pad_sec=pad_sec)
         seg_s = float(seg["start_sec"])
         seg_e = float(seg["end_sec"])
-        base_zoom = float(seg.get("zoom", 1.0))
+        base_zoom = float(seg.get("zoom", 1.0)) if allow_zoom else 1.0
 
         sub_count = 0
         for act_s, act_e in active:
             cs = max(seg_s, act_s)
             ce = min(seg_e, act_e)
             if ce - cs >= 0.3:
-                # Subtle pattern-interrupt alternating micro-zoom across jump cuts
-                z = base_zoom if sub_count % 2 == 0 else min(1.08, round(base_zoom + 0.035, 3))
+                # Subtle pattern-interrupt micro-zoom across jump cuts (disabled on pants/skirts!)
+                if allow_zoom:
+                    z = base_zoom if sub_count % 2 == 0 else min(1.07, round(base_zoom + 0.035, 3))
+                else:
+                    z = 1.0
                 expanded.append(
                     {
                         "asset_id": asset.id,
@@ -85,11 +99,15 @@ def _build_video_filter_for_segment(
     fps: int,
     is_hdr: bool,
     zoom: float,
+    speed: float = 1.0,
+    apply_clean_color_grade: bool = True,
 ) -> str:
-    """Normalizes any iPhone vertical/horizontal or HDR clip into crisp 1080x1920 SDR bt709."""
+    """
+    Normalizes any iPhone vertical/horizontal or HDR clip into crisp 1080x1920 SDR bt709
+    with Fran's clean color curve (never lifts blacks!) and optional 1.2x speed scaling.
+    """
     scale_w = int(round(width * max(1.0, zoom)))
     scale_h = int(round(height * max(1.0, zoom)))
-    # Ensure even dimensions for x264
     scale_w += scale_w % 2
     scale_h += scale_h % 2
 
@@ -103,22 +121,45 @@ def _build_video_filter_for_segment(
         elif _ffmpeg_has_filter("colorspace"):
             chain.append("colorspace=all=bt709:iall=bt2020:fast=1")
 
-    chain.append(
-        f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},"
-        f"fps={fps},setsar=1,format=yuv420p"
-    )
+    if abs(speed - 1.0) > 0.01:
+        chain.append(f"setpts=(PTS-STARTPTS)/{speed:.4f}")
+
+    # Fran's clean crop center leans slightly upper-mid (y*0.38) when zoomed so head stays framed
+    if scale_h > height:
+        crop_y = int(round((scale_h - height) * 0.38))
+        crop_x = int(round((scale_w - width) * 0.5))
+        crop_expr = f"crop={width}:{height}:{crop_x}:{crop_y}"
+    else:
+        crop_expr = f"crop={width}:{height}"
+
+    chain.append(f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,{crop_expr}")
+
+    if apply_clean_color_grade:
+        # Fran's approved clean curve from GUIA_EDICAO.md: keeps true blacks (0/0), gently opens midtones,
+        # mild vibrancy + crisp 0.15 unsharp compensation.
+        chain.append("curves=all='0/0 0.25/0.27 0.5/0.52 0.75/0.76 1/1',eq=saturation=1.05,unsharp=5:5:0.15:3:3:0")
+
+    chain.append(f"fps={fps},setsar=1,format=yuv420p")
     return ",".join(chain)
+
+
+def _needs_stronger_shadow(piece_name: str, title: str) -> bool:
+    hay = _normalize_ascii(f"{piece_name} {title}")
+    return any(tok in hay for tok in LIGHT_OUTFIT_KEYWORDS)
 
 
 def render_variation(db: Session, variation_id: int) -> VideoVariation:
     """
-    Renders a VideoVariation to a TikTok-ready 1080x1920 MP4 using FFmpeg + ASS subtitles,
-    saving render_path, ass_path, thumb_path, and rendered_duration_sec.
+    Renders a VideoVariation to a TikTok Shop-ready 1080x1920 MP4 using Fran Calheira's
+    official Estilo D + Gancho Estilo 2 (Great Vibes + Montserrat) + animated Orange Cart Arrow
+    adapted from analise-conteudos, composited natively in FFmpeg for fast VPS CPU rendering.
     """
     settings = get_settings()
     rules = load_playbook_rules()
     spec = rules.get("video_spec") or {}
+    safe = rules.get("safe_zones") or {}
+    typo = rules.get("typography") or {}
+
     width = int(spec.get("width", 1080))
     height = int(spec.get("height", 1920))
     fps = int(spec.get("fps", 30))
@@ -126,12 +167,18 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
     preset = str(spec.get("preset", "medium"))
     audio_bitrate = str(spec.get("audio_bitrate", "192k"))
     audio_sr = int(spec.get("audio_sample_rate", 48000))
+    talking_speed = float(spec.get("talking_speed", 1.2))
+    visual_speed = float(spec.get("visual_speed", 1.0))
+    freeze_end_sec = float(spec.get("freeze_end_sec", 1.0))
+    apply_color_grade = bool(spec.get("apply_clean_color_grade", True))
+    use_png_overlays = bool(typo.get("use_fran_png_overlays", True))
 
     var = db.get(VideoVariation, variation_id)
     if var is None:
         raise ValueError(f"Variação #{variation_id} não encontrada.")
 
     piece = db.get(Piece, var.piece_id)
+    piece_name = piece.name if piece else f"Peça {var.piece_id}"
     piece_slug = piece.slug if piece else f"piece-{var.piece_id}"
 
     raw_segments = json.loads(var.segments_json or "[]")
@@ -160,6 +207,11 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
     try:
+        lower_body = is_lower_body_piece(piece_name, var.title or "")
+        shadow_k = float(typo.get("shadow_strength", 1.0))
+        if _needs_stronger_shadow(piece_name, var.title or ""):
+            shadow_k = max(shadow_k, 1.5)
+
         fmt_cfg = (rules.get("formats") or {}).get(var.format_type) or {}
         pad_sec = float(fmt_cfg.get("silence_pad_sec", 0.08))
         segments = _expand_segments_with_silence_removal(
@@ -167,13 +219,16 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
             assets_map=assets_map,
             remove_silences=bool(var.remove_silences),
             pad_sec=pad_sec,
+            allow_zoom=not lower_body,
         )
 
-        # Resolve effective audio mode
+        # Resolve effective audio mode & speed (Fran's rule: 1.2x on talking videos, 1.0x on silent visuals)
         audio_mode = var.audio_mode
         if audio_mode == "auto":
             has_any_speech = any(assets_map[int(s["asset_id"])].has_speech for s in segments)
             audio_mode = "clean_voice" if has_any_speech else "mute_for_trending"
+        seg_speed = talking_speed if audio_mode == "clean_voice" else visual_speed
+        seg_speed = min(1.35, max(0.8, seg_speed))
 
         # Step 1: Render each normalized segment clip cleanly
         seg_files: list[Path] = []
@@ -184,8 +239,9 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
             asset = assets_map[int(seg["asset_id"])]
             src_s = float(seg["start_sec"])
             src_e = float(seg["end_sec"])
-            seg_dur = max(0.2, src_e - src_s)
-            seg_zoom = max(float(var.zoom_factor or 1.0), float(seg.get("zoom", 1.0)))
+            raw_dur = max(0.2, src_e - src_s)
+            out_dur = raw_dur / seg_speed
+            seg_zoom = 1.0 if lower_body else max(float(var.zoom_factor or 1.0), float(seg.get("zoom", 1.0)))
 
             seg_out = tmp_dir / f"seg_{idx:03d}.mp4"
             vf = _build_video_filter_for_segment(
@@ -194,6 +250,8 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                 fps=fps,
                 is_hdr=bool(asset.is_hdr),
                 zoom=seg_zoom,
+                speed=seg_speed,
+                apply_clean_color_grade=apply_color_grade,
             )
 
             cmd = [
@@ -202,7 +260,7 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                 "-ss",
                 f"{src_s:.3f}",
                 "-t",
-                f"{seg_dur:.3f}",
+                f"{raw_dur:.3f}",
                 "-i",
                 str(asset.local_path),
             ]
@@ -212,6 +270,8 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                 af_parts = ["highpass=f=80"]
                 if _ffmpeg_has_filter("afftdn"):
                     af_parts.append("afftdn=nf=-25")
+                if abs(seg_speed - 1.0) > 0.01:
+                    af_parts.append(f"atempo={seg_speed:.4f}")
                 af_parts.append("aresample=async=1")
                 cmd += [
                     "-vf",
@@ -239,7 +299,7 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                     "-f",
                     "lavfi",
                     "-t",
-                    f"{seg_dur:.3f}",
+                    f"{out_dur:.3f}",
                     "-i",
                     f"anullsrc=channel_layout=stereo:sample_rate={audio_sr}",
                     "-map",
@@ -277,12 +337,16 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                     src_start=src_s,
                     src_end=src_e,
                     out_start=round(out_cursor, 3),
-                    out_end=round(out_cursor + seg_dur, 3),
+                    out_end=round(out_cursor + out_dur, 3),
+                    speed=seg_speed,
                 )
             )
-            out_cursor += seg_dur
+            out_cursor += out_dur
 
-        total_duration = round(out_cursor, 3)
+        base_duration = round(out_cursor, 3)
+        has_cta = bool(var.cta_text and var.cta_text.strip() and base_duration >= 2.0)
+        eff_freeze = freeze_end_sec if (has_cta and freeze_end_sec > 0.05) else 0.0
+        final_duration = round(base_duration + eff_freeze, 3)
 
         # Step 2: Concatenate all segments seamlessly
         concat_mp4 = tmp_dir / "concat.mp4"
@@ -314,7 +378,22 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
             if proc.returncode != 0:
                 raise RuntimeError(f"FFmpeg concat falhou: {proc.stderr[-600:]}")
 
-        # Step 3: Build ASS overlay (Hook Card + Visual Phrase + Word-by-Word Subtitles + CTA)
+        # Step 3: Compute clean non-overlapping windows for Hook, Mid Highlight, and Orange Cart Arrow
+        hook_dur = float(var.hook_duration_sec or (typo.get("hook_card") or {}).get("default_duration_sec", 3.0))
+        h_end = min(base_duration, hook_dur) if (var.hook_text and var.hook_text.strip() and hook_dur > 0.2) else 0.0
+
+        cta_cfg = typo.get("cta_badge") or {}
+        cta_dur = float(cta_cfg.get("duration_sec", 3.2))
+        cta_start = max(h_end + 0.1, final_duration - min(cta_dur, final_duration * 0.42)) if has_cta else final_duration
+
+        p_start = 0.0
+        p_end = 0.0
+        if var.overlay_phrase and var.overlay_phrase.strip():
+            p_start = min(base_duration * 0.38, h_end + 0.15) if h_end > 0 else 0.2
+            p_end = max(p_start + 1.2, cta_start - 0.15) if has_cta else base_duration
+            p_end = min(p_end, base_duration)
+
+        # Step 4: Build clean Estilo D .ASS subtitles (Montserrat white, zero yellow/boxes, anti-collision)
         words_by_asset: dict[int, list[dict[str, Any]]] = {}
         for aid, a in assets_map.items():
             words_by_asset[aid] = json.loads(a.words_json) if a.words_json else []
@@ -322,32 +401,148 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
 
         build_ass_subtitles(
             output_path=ass_file,
-            total_duration_sec=total_duration,
+            total_duration_sec=final_duration,
             hook_text=var.hook_text,
-            hook_duration_sec=float(var.hook_duration_sec or 2.8),
+            hook_duration_sec=h_end,
             overlay_phrase=var.overlay_phrase,
             cta_text=var.cta_text,
             mapped_words=mapped_words,
             subtitles_enabled=bool(var.subtitles_enabled),
             rules=rules,
+            overlays_rendered_as_png=use_png_overlays,
+            lower_body_piece=lower_body,
+            cta_start_override=cta_start if has_cta else None,
         )
 
-        # Step 4: Final mastering pass — burn ASS + loudnorm (if talking) + Rec.709 metadata
+        # Step 5: Generate Fran's Pillow RGBA PNG overlays (Hook Estilo 2 + Destaque Estilo D + Seta Carrinho Laranja)
+        extra_inputs: list[str] = []
+        filter_steps: list[str] = []
+        cur_v = "0:v"
+        next_in = 1
+
+        # Apply final freeze frame (1.0s) before compositing so the animated orange arrow keeps bouncing!
+        if eff_freeze > 0.0:
+            filter_steps.append(f"[{cur_v}]tpad=stop_mode=clone:stop_duration={eff_freeze:.3f}[vpad]")
+            cur_v = "vpad"
+
+        # Burn Estilo D ASS subtitles with bundled Montserrat font dir
         ass_escaped = _escape_ffmpeg_path(ass_file)
-        final_vf = f"ass='{ass_escaped}',format=yuv420p"
+        fonts_dir = resolve_fonts_dir()
+        if fonts_dir.is_dir():
+            fonts_escaped = _escape_ffmpeg_path(fonts_dir)
+            filter_steps.append(f"[{cur_v}]ass='{ass_escaped}':fontsdir='{fonts_escaped}'[vsub]")
+        else:
+            filter_steps.append(f"[{cur_v}]ass='{ass_escaped}'[vsub]")
+        cur_v = "vsub"
+
+        if use_png_overlays:
+            top_safe = int(safe.get("top_blocked_px", 270))
+            hook_top_y = max(top_safe, int(safe.get("hook_top_margin_px", 280)))
+            phrase_center_y = int(safe.get("pants_phrase_y_px", 880)) if lower_body else int(safe.get("visual_phrase_y_px", 1120))
+
+            # 5a. Hook PNG (Great Vibes + Montserrat 800 + soft shadow)
+            if h_end > 0.2 and var.hook_text:
+                hook_png = tmp_dir / "hook.png"
+                _, _, hh = render_fran_hook_png(
+                    hook_text=var.hook_text,
+                    output_path=hook_png,
+                    piece_name=piece_name,
+                    shadow_strength=shadow_k,
+                    compact_top=True,
+                )
+                extra_inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{final_duration:.3f}", "-i", str(hook_png)]
+                fade_out_st = max(0.0, h_end - 0.22)
+                filter_steps.append(
+                    f"[{next_in}:v]format=rgba,fade=t=out:st={fade_out_st:.3f}:d=0.22:alpha=1[hk];"
+                    f"[{cur_v}][hk]overlay=x=0:y={hook_top_y}:enable='between(t,0,{h_end:.3f})':eof_action=pass[vhk]"
+                )
+                cur_v = "vhk"
+                next_in += 1
+
+            # 5b. Mid Highlight / Visual Phrase PNG (Estilo D: Montserrat 800 + Cormorant Italic)
+            if var.overlay_phrase and var.overlay_phrase.strip() and p_end > p_start + 0.3:
+                phrase_png = tmp_dir / "phrase.png"
+                _, _, ph = render_fran_highlight_png(
+                    phrase_text=var.overlay_phrase,
+                    output_path=phrase_png,
+                    size=70,
+                    shadow_strength=shadow_k,
+                )
+                py = max(top_safe, int(phrase_center_y - ph / 2))
+                extra_inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{final_duration:.3f}", "-i", str(phrase_png)]
+                p_fade_out = max(p_start, p_end - 0.22)
+                filter_steps.append(
+                    f"[{next_in}:v]format=rgba,fade=t=in:st={p_start:.3f}:d=0.22:alpha=1,"
+                    f"fade=t=out:st={p_fade_out:.3f}:d=0.22:alpha=1[ph];"
+                    f"[{cur_v}][ph]overlay=x=0:y={py}:enable='between(t,{p_start:.3f},{p_end:.3f})':eof_action=pass[vph]"
+                )
+                cur_v = "vph"
+                next_in += 1
+
+            # 5c. Animated TikTok Shop Orange Cart Arrow CTA (seta_carrinho.py adapted to native FFmpeg!)
+            if has_cta and var.cta_text:
+                seta_txt_png = tmp_dir / "seta_txt.png"
+                seta_arrow_png = tmp_dir / "seta_arrow.png"
+                seta_info = render_fran_cart_arrow_pngs(
+                    cta_text=var.cta_text,
+                    txt_output_path=seta_txt_png,
+                    arrow_output_path=seta_arrow_png,
+                    ponta_y=int(safe.get("seta_ponta_y", 1478)),
+                    seta_x=int(safe.get("seta_x", 175)),
+                    margin_x=int(safe.get("left_margin_px", 84)),
+                    shadow_strength=shadow_k,
+                )
+                # Static CTA text block ("clica aqui no / CARRINHO LARANJA" + cart icon)
+                extra_inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{final_duration:.3f}", "-i", str(seta_txt_png)]
+                filter_steps.append(
+                    f"[{next_in}:v]format=rgba,fade=t=in:st={cta_start:.3f}:d=0.25:alpha=1[stxt];"
+                    f"[{cur_v}][stxt]overlay=x={seta_info['txt_x']}:y={seta_info['txt_y']}:"
+                    f"enable='between(t,{cta_start:.3f},{final_duration:.3f})':eof_action=pass[vstxt]"
+                )
+                cur_v = "vstxt"
+                next_in += 1
+
+                # Bouncing orange arrow pointing straight down to TikTok Shop's bottom-left orange cart
+                extra_inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{final_duration:.3f}", "-i", str(seta_arrow_png)]
+                ay = int(seta_info["arrow_y"])
+                ax = int(seta_info["arrow_x"])
+                # Smooth entry drop (-40px -> 0 over 0.35s) + gentle 0.9s downward bounce (+16px)
+                y_expr = (
+                    f"{ay}+round(-40*max(0,1-(t-{cta_start:.3f})/0.35)"
+                    f"+16*(0.5-0.5*cos(max(0,t-{cta_start:.3f})*2*PI/0.9)))"
+                )
+                filter_steps.append(
+                    f"[{next_in}:v]format=rgba,fade=t=in:st={cta_start:.3f}:d=0.25:alpha=1[sarr];"
+                    f"[{cur_v}][sarr]overlay=x={ax}:y='{y_expr}':"
+                    f"enable='between(t,{cta_start:.3f},{final_duration:.3f})':eof_action=pass[vsarr]"
+                )
+                cur_v = "vsarr"
+                next_in += 1
+
+        filter_steps.append(f"[{cur_v}]format=yuv420p[vout]")
+        filter_complex = ";".join(filter_steps)
+
+        # Step 6: Final mastering pass — H.264 High 4.1, 30fps, BT.709, loudnorm -14 LUFS, +faststart
         final_cmd = [
             "ffmpeg",
             "-y",
             "-i",
             str(concat_mp4),
-            "-vf",
-            final_vf,
+            *extra_inputs,
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[vout]",
+            "-map",
+            "0:a:0",
+            "-t",
+            f"{final_duration:.3f}",
             "-c:v",
             "libx264",
             "-profile:v",
             "high",
             "-level:v",
-            "4.2",
+            "4.1",
             "-preset",
             preset,
             "-crf",
@@ -367,9 +562,12 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
         if audio_mode == "clean_voice":
             target_lufs = float(spec.get("target_lufs", -14.0))
             true_peak = float(spec.get("true_peak_db", -1.5))
+            af_final = f"loudnorm=I={target_lufs}:TP={true_peak}:LRA=11"
+            if eff_freeze > 0.0:
+                af_final += ",apad"
             final_cmd += [
                 "-af",
-                f"loudnorm=I={target_lufs}:TP={true_peak}:LRA=11",
+                af_final,
                 "-c:a",
                 "aac",
                 "-ar",
@@ -380,15 +578,17 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                 audio_bitrate,
             ]
         else:
+            if eff_freeze > 0.0:
+                final_cmd += ["-af", "apad"]
             final_cmd += ["-c:a", "aac", "-ar", str(audio_sr), "-ac", "2", "-b:a", "128k"]
 
         final_cmd.append(str(final_mp4))
         proc = subprocess.run(final_cmd, capture_output=True, text=True)
         if proc.returncode != 0:
-            raise RuntimeError(f"FFmpeg masterização final falhou: {proc.stderr[-800:]}")
+            raise RuntimeError(f"FFmpeg masterização final falhou: {proc.stderr[-900:]}")
 
-        # Step 5: Generate preview thumbnail from ~0.8s (showing Hook Card + dress/outfit!)
-        thumb_ts = min(0.8, max(0.0, total_duration * 0.2))
+        # Step 7: Generate preview thumbnail from ~0.8s (showing Hook Estilo 2 + outfit!)
+        thumb_ts = min(0.8, max(0.0, final_duration * 0.2))
         subprocess.run(
             [
                 "ffmpeg",
@@ -412,7 +612,7 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
         var.render_path = str(final_mp4)
         var.ass_path = str(ass_file)
         var.thumb_path = str(thumb_file) if thumb_file.exists() else None
-        var.rendered_duration_sec = total_duration
+        var.rendered_duration_sec = final_duration
         var.status = "ready"
         var.error_message = None
         db.commit()

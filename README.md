@@ -14,10 +14,10 @@ Pipeline completo de **automação criativa, edição de vídeo, calendário int
 3. **Cérebro Criativo — Gemini Neon no Antigravity (`skills/tiktok-shop-producer/SKILL.md`):**
    - Você manda o link da pasta do Drive no Antigravity (na nuvem ou no PC).
    - O Gemini Neon inspeciona os storyboards + transcrições + [`PLAYBOOK_TIKTOK_SHOP_MODA_BR.md`](docs/PLAYBOOK_TIKTOK_SHOP_MODA_BR.md) + resumo do **Feedback Loop** (`analytics_summary.json`), pesquisa os **áudios em alta da semana** e gera `edit_plan.json` com **3 a 4 variações reais anti-repetição por peça**.
-4. **Motor FFmpeg + `.ASS` (`services/editor.py` + `subtitles.py`):**
-   - Renderiza em `1080×1920`, `30fps`, `H.264 High`, conversão **HDR → SDR Rec.709** (cores fiéis sem lavar).
-   - Estética **"Moda Fashion / Achadinho Chic"**: Hook Card nos 2.8s iniciais, legendas dinâmicas palavra-por-palavra nos vídeos falados, frase central nos visuais, CTA sutil — tudo respeitando as **safe zones do carrinho laranja do TikTok Shop** (660px inferiores livres!).
-   - Áudio inteligente: **voz limpa (`loudnorm -14 LUFS`) sem trilha** nos vídeos falados e **mudo sem ruído ambiente** nos visuais (pronto para escolher o som viral nativo no app do TikTok!).
+4. **Motor FFmpeg + Pillow Estilo D (`services/editor.py` + `fran_graphics.py` + `subtitles.py`):**
+   - Renderiza em `1080×1920`, `30fps`, `H.264 High 4.1`, conversão **HDR → SDR Rec.709** + curva limpa que preserva os pretos.
+   - Identidade visual oficial da Fran (adaptada de `analise-conteudos`): **Gancho Estilo 2** (`Great Vibes` + `Montserrat 800`), **Destaques Estilo D** (`Montserrat 800` + `Cormorant Garamond Itálico`), **Legendas limpas em `Montserrat 58px`** (brancas com sombra suave, sem caixas nem amarelo), **Seta Laranja `#FF7A1A` animada apontando para o carrinho**, **velocidade 1,2x nos falados**, **regra automática de calças** (`y=880`, sem zoom) e **quadro congelado final de 1,0s**.
+   - Áudio inteligente: **voz limpa (`loudnorm -14 LUFS`) sem trilha** nos vídeos falados e **mudo sem ruído ambiente** nos visuais (recebendo música oficial via CreatOK).
 5. **Painel Web de Revisão em Lote (`frontend/`):** preview vertical 9:16 com **botão de overlay das Safe Zones**, edição rápida de hook/legenda/hashtags/cortes, re-render em 1 clique e aprovação em lote.
 6. **Calendário Inteligente (4–6/dia) & Entrega Segura pro Celular:**
    - Distribui automaticamente nos horários de pico de moda no Brasil (`America/Sao_Paulo`), intercalando formatos e garantindo **mínimo 36h entre variações da mesma peça** (evita penalidade de conteúdo repetitivo).

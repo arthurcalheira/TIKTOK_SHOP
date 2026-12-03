@@ -162,4 +162,23 @@ Baseado na Central de Vendedores do TikTok Shop Brasil (`seller-br.tiktok.com`, 
 2. **Conteúdo Original:** usar apenas filmagens reais gravadas pela Fran, evitando imagens estáticas paradas (slideshows parados sem movimento) ou vídeos duplicados.
 3. **Política de IA (Nov/2026):** editar vídeos reais (cortes, legendas, correção de cor) é **100% permitido e não exige selo de conteúdo gerado por IA** desde que não fabrique nem distorça a aparência real do produto.
 4. **Sem promessas enganosas:** evitar termos proibidos (*"emagrece 5kg"*, *"o mais barato do Brasil garantido"*, marcas registradas falsas). Focar em sensações reais: *caimento, tecido, conforto, versatilidade, modelagem*.
-5. **Músicas em alta (Conta Criador/Afiliado):** ao finalizar nos Rascunhos no app do TikTok, escolher áudios em alta da semana (com seta de tendência ou entre 5k–80k vídeos crescendo rápido — antes de saturar!). Para vídeos falados, usar o áudio em alta em **2% a 5% de volume** só para surfar a tendência sem competir com a voz da Fran.
+5. **Músicas em alta (Conta Criador/Afiliado):** nos vídeos visuais mudos (`mute_for_trending`), a música oficial selecionável do TikTok Shop é anexada automaticamente pelo CreatOK; nos vídeos falados (`clean_voice`), a voz da Fran fica 100% limpa e protegida sem música por cima.
+
+---
+
+## 9. Padrão Visual Oficial da Fran (Adaptado de `analise-conteudos` para TikTok Shop)
+
+Identidade visual oficial validada pela própria Fran Calheira em produção real (`Estilo D` + `Gancho Estilo 2` + `seta_carrinho.py` de 28–29/11):
+
+- **Fontes oficiais embutidas (`assets/fonts/`):**
+  - **Gancho Estilo 2:** linha 1 cursiva em **`Great Vibes`**, linha 2 destaque em caixa alta **`Montserrat 800`** (espaçamento largo), linha 3 apoio pequeno em **`Montserrat 600`**. Formato no JSON: `"frase cursiva | DESTAQUE | apoio opcional"`.
+  - **Destaques / Frases Visuais (Estilo D):** 1ª linha caixa alta **`Montserrat 800`** (`70 px`), 2ª linha apoio em **`Cormorant Garamond Itálico 700`**. Formato: `"FATO EM CAIXA ALTA | linha itálica"`.
+  - **Legendas (vídeos falados):** **`Montserrat` (`58 px`)** branca pura, 3 palavras por bloco estático, **zero caixa atrás do texto**, **zero palavra amarela/karaoke pulando** — apenas dupla sombra/esfumado suave (`SOMBRA=1.5` automático em peças brancas/claras).
+- **CTA TikTok Shop — Seta Laranja Animada para o Carrinho (`seta_carrinho.py`):**
+  - Sem `"Comenta QUERO"` e sem cupom na tela no TikTok Shop.
+  - Bloco no canto inferior esquerdo: linha itálica em **`Cormorant Garamond 700`** (*"clica aqui no"*) + **`Montserrat 800`** (**"CARRINHO LARANJA"**) + ícone minimalista de carrinho + **seta laranja `#FF7A1A` com contorno branco fino balançando suavemente para baixo** apontando direto para o ícone do carrinho laranja (`x=175, ponta y=1478`).
+  - Quadro final congelado em **1,0 s** enquanto a seta laranja continua balançando.
+- **Anti-colisão obrigatória:** legenda nunca sobrepõe o gancho (some enquanto o gancho está na tela) e sobe automaticamente para `y=960` quando a seta do carrinho entra.
+- **Vídeos de calça / saia / short (`is_lower_body_piece`):** textos sobem automaticamente para a altura da blusa (`y=880`), legenda sobe para `y=1080` e o zoom é desligado (`SEM_ZOOM`) para mostrar a peça inteira.
+- **Ritmo & Cor:** vídeos falados rodam a **1,2x** (pedido fixo da Fran); curva de cor limpa que **nunca levanta o preto** (`0/0`) + nitidez leve `0.15`; grafias oficiais `Petit` (nunca "petite") e `Ballon` (para calça barrel); nunca incluir críticas negativas à peça.
+

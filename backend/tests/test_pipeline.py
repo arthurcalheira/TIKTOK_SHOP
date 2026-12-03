@@ -137,34 +137,85 @@ def test_duplicate_filename_dedup_and_media_preparation(db_session, tmp_path: Pa
 def test_ass_subtitles_safe_zones_and_word_timeline_mapping(tmp_path: Path):
     words_by_asset = {
         1: [
-            {"word": "Olha", "start": 2.0, "end": 2.3},
-            {"word": "esse", "start": 2.3, "end": 2.6},
-            {"word": "caimento", "start": 2.6, "end": 3.1},
+            {"word": "Ignorar", "start": 2.0, "end": 2.4},  # Falls during hook -> must be hidden (anti-collision)
+            {"word": "Olha", "start": 5.1, "end": 5.4},
+            {"word": "esse", "start": 5.4, "end": 5.7},
+            {"word": "caimento", "start": 5.7, "end": 6.2},
         ]
     }
-    timeline = [TimelineMapping(asset_id=1, src_start=1.5, src_end=4.5, out_start=0.0, out_end=3.0)]
+    # Test 1.2x talking speed timeline projection (Fran's fixed rule)
+    timeline = [TimelineMapping(asset_id=1, src_start=1.5, src_end=7.5, out_start=0.0, out_end=5.0, speed=1.2)]
     mapped = map_words_to_output_timeline(words_by_asset, timeline)
-    assert len(mapped) == 3
-    assert mapped[0]["start"] == pytest.approx(0.5, abs=0.01)
+    assert len(mapped) == 4
+    # (5.1 - 1.5) / 1.2 = 3.0s
+    assert mapped[1]["start"] == pytest.approx(3.0, abs=0.01)
 
     ass_path = build_ass_subtitles(
         output_path=tmp_path / "out.ass",
         total_duration_sec=8.0,
-        hook_text="Olha o caimento dessa calça aladim",
+        hook_text="parece loja cara | CALÇA ALADIM | tecido fluido",
         hook_duration_sec=2.8,
-        overlay_phrase="Tecido fluido que não marca",
-        cta_text="Deixei no carrinho laranja",
+        overlay_phrase="TECIDOS LEVES | caimento impecável",
+        cta_text="clica aqui no | CARRINHO LARANJA",
         mapped_words=mapped,
         subtitles_enabled=True,
     )
     content = ass_path.read_text(encoding="utf-8")
     assert "PlayResX: 1080" in content
     assert "PlayResY: 1920" in content
-    # MarginV=690 keeps subtitles safely above TikTok Shop's 660px bottom cart overlay
-    assert ",120,240,690,1" in content
+    # Symmetric MarginL=90, MarginR=90, MarginV=690 keeps centered subtitles safely above TikTok Shop's 660px cart
+    assert ",90,90,690,1" in content
+    assert "Montserrat" in content
     assert "HookCard" in content
     assert "CtaBadge" in content
     assert "caimento" in content
+    # Anti-collision: word during hook (0.42s..0.75s < 2.8s) must NOT collide with hook
+    assert "Ignorar" not in content
+
+
+def test_fran_estilo_d_graphics_and_lower_body_rules(tmp_path: Path):
+    from PIL import Image
+    from app.services.fran_graphics import (
+        is_lower_body_piece,
+        render_fran_cart_arrow_pngs,
+        render_fran_highlight_png,
+        render_fran_hook_png,
+        resolve_fonts_dir,
+    )
+
+    fonts_dir = resolve_fonts_dir()
+    assert (fonts_dir / "GreatVibes-Regular.ttf").exists()
+    assert (fonts_dir / "Montserrat[wght].ttf").exists()
+    assert (fonts_dir / "CormorantGaramond-Italic[wght].ttf").exists()
+
+    assert is_lower_body_piece("Calça Aladim") is True
+    assert is_lower_body_piece("Saia babado") is True
+    assert is_lower_body_piece("Kimono branco e azul") is False
+    assert is_lower_body_piece("Vestido preto") is False
+
+    hook_path, hw, hh = render_fran_hook_png(
+        "parece loja cara | CALÇA ALADIM | tecido fluido no corpo",
+        tmp_path / "hook.png",
+        piece_name="Calça Aladim",
+    )
+    assert hook_path.exists() and hw == 1080 and hh > 150
+
+    hl_path, lw, lh = render_fran_highlight_png(
+        "MODELAGEM PREMIUM | ajusta no corpo sem apertar",
+        tmp_path / "hl.png",
+    )
+    assert hl_path.exists() and lw == 1080 and lh > 100
+
+    seta = render_fran_cart_arrow_pngs(
+        "clica aqui no | CARRINHO LARANJA",
+        tmp_path / "seta_txt.png",
+        tmp_path / "seta_arrow.png",
+    )
+    assert Path(seta["txt_path"]).exists()
+    assert Path(seta["arrow_path"]).exists()
+    arrow_im = Image.open(seta["arrow_path"])
+    assert arrow_im.mode == "RGBA" and arrow_im.size == (230, 250)
+    assert seta["txt_y"] < seta["arrow_y"] < 1478
 
 
 def test_full_neon_plan_render_schedule_and_export(db_session, tmp_path: Path):

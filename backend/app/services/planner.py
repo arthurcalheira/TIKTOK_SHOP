@@ -178,19 +178,19 @@ def generate_offline_plan(
                     remove_silences=True,
                     subtitles_enabled=True,
                     zoom_factor=1.0,
-                    hook_text=f"Olha o caimento real desse achado: {name}",
-                    hook_duration_sec=2.8,
+                    hook_text=f"provador real | {name.upper()} | caimento no corpo",
+                    hook_duration_sec=3.0,
                     overlay_phrase=None,
-                    cta_text="Deixei no carrinho laranja 👇",
+                    cta_text="clica aqui no | CARRINHO LARANJA",
                     caption=(
                         f"provador real da {name_low} do tiktok shop — caimento lindo e veste super bem. "
                         f"deixei o link certinho aqui no carrinho laranja 👇"
                     ),
                     hashtags=_piece_hashtags(name, rules, "#provadorreal"),
                     product_search_hint=piece.product_hint or name,
-                    suggested_sounds=["Áudio em alta aesthetic fashion (usar em 3% de volume no app)"],
+                    suggested_sounds=["Voz limpa da Fran (sem música por cima)"],
                     segments=segs,
-                    creative_notes="V1 principal falada com corte automático de silêncios e legendas dinâmicas.",
+                    creative_notes="V1 principal falada (1,2x, legendas Estilo D Montserrat + Seta Carrinho Laranja).",
                 )
             )
         else:
@@ -211,19 +211,19 @@ def generate_offline_plan(
                     remove_silences=False,
                     subtitles_enabled=False,
                     zoom_factor=1.0,
-                    hook_text=f"Se você ama look arrumado sem esforço: {name}",
-                    hook_duration_sec=2.8,
-                    overlay_phrase=f"Olha esse caimento no corpo ✨",
-                    cta_text="Link da peça no carrinho 👇",
+                    hook_text=f"look arrumado sem esforço | {name.upper()} | achado tiktok shop",
+                    hook_duration_sec=3.0,
+                    overlay_phrase="CAIMENTO IMPECÁVEL | tecido leve no corpo",
+                    cta_text="deixei aqui no | CARRINHO LARANJA",
                     caption=(
                         f"achadinho de moda no tiktok shop: {name_low} com caimento impecável. "
                         f"salva pra não perder + link no carrinho 👇"
                     ),
                     hashtags=_piece_hashtags(name, rules, "#lookdodia"),
                     product_search_hint=piece.product_hint or name,
-                    suggested_sounds=["Pop/R&B aesthetic em alta no TikTok Brasil (100% no app)"],
+                    suggested_sounds=["Pop/R&B aesthetic em alta no TikTok Brasil (selecionável oficial CreatOK)"],
                     segments=segs,
-                    creative_notes="V1 visual principal mostrando o movimento completo da peça.",
+                    creative_notes="V1 visual principal Estilo D com Gancho Estilo 2 e Seta Carrinho Laranja.",
                 )
             )
 
@@ -251,17 +251,17 @@ def generate_offline_plan(
                     remove_silences=False,
                     subtitles_enabled=False,
                     zoom_factor=1.03,
-                    hook_text=f"POV: você achou a {name_low} perfeita",
-                    hook_duration_sec=2.6,
-                    overlay_phrase=f"Veste igual peça de grife ✨",
-                    cta_text="Confira cores e tamanhos no carrinho 👇",
+                    hook_text=f"parece loja cara | {name.upper()} | achadinho real",
+                    hook_duration_sec=2.8,
+                    overlay_phrase="MODELAGEM PERFEITA | veste super bem",
+                    cta_text="cores e tamanhos no | CARRINHO LARANJA",
                     caption=(
                         f"testei a {name_low} que tá bombando no tiktok shop e olha esse caimento no corpo. "
                         f"deixei no carrinho laranja 👇"
                     ),
                     hashtags=_piece_hashtags(name, rules, "#achadinhosdemoda"),
                     product_search_hint=piece.product_hint or name,
-                    suggested_sounds=["Música viral ritmo 120-128 BPM (escolher com seta de alta no app)"],
+                    suggested_sounds=["Música viral ritmo 120-128 BPM (selecionável oficial CreatOK)"],
                     segments=segs_v2,
                     creative_notes="V2 ultracurta 8-11s com abertura em trecho diferente da V1 para alto replay na FYP.",
                 )
@@ -274,10 +274,10 @@ def generate_offline_plan(
             segs_v3: list[SegmentSpec] = []
             if d >= 7.0:
                 mid = round(d * 0.52, 2)
-                segs_v3.append(SegmentSpec(asset_id=target_v.id, start_sec=mid, end_sec=round(min(d, mid + 4.2), 2), zoom=1.07))
+                segs_v3.append(SegmentSpec(asset_id=target_v.id, start_sec=mid, end_sec=round(min(d, mid + 4.2), 2), zoom=1.06))
                 segs_v3.append(SegmentSpec(asset_id=videos[0].id, start_sec=round(min(1.0, (videos[0].duration_sec or 4.0) * 0.18), 2), end_sec=round(min(videos[0].duration_sec or 5.0, 6.2), 2), zoom=1.04))
             else:
-                segs_v3.append(SegmentSpec(asset_id=target_v.id, start_sec=0.2, end_sec=round(d, 2), zoom=1.07))
+                segs_v3.append(SegmentSpec(asset_id=target_v.id, start_sec=0.2, end_sec=round(d, 2), zoom=1.06))
 
             specs.append(
                 VariationPlanSpec(
@@ -288,11 +288,11 @@ def generate_offline_plan(
                     audio_mode="mute_for_trending",
                     remove_silences=False,
                     subtitles_enabled=False,
-                    zoom_factor=1.06,
-                    hook_text=f"Olha de perto o caimento da {name_low}",
-                    hook_duration_sec=2.6,
-                    overlay_phrase="Tecido, acabamento e movimento real",
-                    cta_text="Link aqui no carrinho antes de acabar 👇",
+                    zoom_factor=1.05,
+                    hook_text=f"olha de perto | {name.upper()} | tecido e acabamento",
+                    hook_duration_sec=2.8,
+                    overlay_phrase="DETALHES REAIS | acabamento e movimento",
+                    cta_text="clica aqui no | CARRINHO LARANJA",
                     caption=(
                         f"detalhes reais da {name_low} pra você ver o caimento e o acabamento antes de pedir. "
                         f"link no carrinho laranja 👇"
@@ -301,7 +301,7 @@ def generate_offline_plan(
                     product_search_hint=piece.product_hint or name,
                     suggested_sounds=["MPB chill / remix suave em alta no TikTok BR"],
                     segments=segs_v3,
-                    creative_notes="V3 ângulo close/detalhe com zoom sutil 1.07x e ordem inversa de cortes (anti-repetição).",
+                    creative_notes="V3 ângulo close/detalhe com ordem inversa de cortes (anti-repetição).",
                 )
             )
 

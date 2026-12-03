@@ -6,13 +6,17 @@ brand:
   creator_name: "Fran Calheira"
   market: "BR"
   timezone: "America/Sao_Paulo"
-  aesthetic: "moda_fashion_achadinho_chic"
+  aesthetic: "fran_estilo_d_tiktok_shop"
   role: "tiktok_shop_affiliate"
 
 video_spec:
   width: 1080
   height: 1920
   fps: 30
+  talking_speed: 1.2                # Regra fixa da Fran (GUIA_EDICAO.md): vídeos falados em 1,2x
+  visual_speed: 1.0                 # Vídeos visuais mudos ficam em 1,0x para caimento fluido
+  freeze_end_sec: 1.0               # Quadro final congelado (~1s) com a seta laranja balançando
+  apply_clean_color_grade: true     # Curva limpa da Fran (nunca levanta o preto + nitidez 0.15)
   video_codec: "libx264"
   preset: "medium"
   crf: 20
@@ -26,64 +30,73 @@ video_spec:
   target_lufs: -14.0
   true_peak_db: -1.5
 
-# Safe zones oficiais TikTok Shop 1080x1920 (considerando botão do carrinho laranja!)
+# Safe zones oficiais TikTok Shop 1080x1920 + regras da Fran (analise-conteudos/GUIA_EDICAO.md)
 safe_zones:
-  top_blocked_px: 240
-  bottom_blocked_px: 660   # Carrinho laranja + @usuario + descrição + música
-  left_margin_px: 120
-  right_margin_px: 240     # Botões laterais de engajamento
-  hook_top_margin_px: 255
-  visual_phrase_y_px: 840
-  subtitle_bottom_margin_px: 690
+  top_blocked_px: 270               # Regra 26/11: nada acima de y=270 (topo do feed/perfil)
+  bottom_blocked_px: 660            # Carrinho laranja + @usuario + descrição + música
+  left_margin_px: 84                # Mesma margem das etiquetas e seta da Fran
+  right_margin_px: 180              # Botões laterais de engajamento
+  hook_top_margin_px: 280           # Gancho Estilo 2 seguro no topo (ou 880 em calças)
+  visual_phrase_y_px: 1120          # Destaque Estilo D abaixo do busto, acima da legenda
+  pants_phrase_y_px: 880            # Regra 17/11 e 29/11 (vídeo de calça/saia): texto na altura da blusa
+  subtitle_bottom_margin_px: 690    # y=1230 (acima do carrinho laranja de 660px)
+  pants_subtitle_y_px: 1080         # Regra vídeo de calça: legenda sobe para y=1080
+  arrow_subtitle_y_px: 960          # Regra 29/11 (renner_calca_reta_tiktok): CAP_Y2=960 durante a seta
   cta_bottom_margin_px: 675
+  seta_ponta_y: 1478                # Ponta da seta laranja logo acima do link do carrinho no canto inf. esq.
+  seta_x: 175                       # Centro horizontal da seta apontando pro ícone do carrinho laranja
 
-# Tipografia limpa "Moda Fashion / Achadinho Chic" (estilo nativo TikTok/CapCut)
+# Tipografia oficial da Fran — Estilo D + Gancho Estilo 2 + Seta Carrinho Laranja (sem caixas, só branco + sombra suave)
 typography:
-  font_primary: "Lato"
+  use_fran_png_overlays: true
+  font_primary: "Montserrat"
+  font_script: "Great Vibes"
+  font_serif_italic: "Cormorant Garamond"
   font_fallback: "DejaVu Sans"
+  shadow_strength: 1.0              # Use 1.6 em peças muito brancas
   hook_card:
-    font_size: 48
-    bold: true
-    primary_color: "&H00FFFFFF"       # Branco puro
-    back_color: "&H99141211"          # Caixa escura quente translúcida
-    outline_color: "&H00141211"
-    border_style: 3                   # Opaque/translucent box (estilo nativo TikTok)
-    outline: 14
-    shadow: 0
-    max_chars_per_line: 24
-    default_duration_sec: 2.8
-  visual_phrase:
     font_size: 52
     bold: true
-    primary_color: "&H00FFFFFF"
-    back_color: "&H80181513"
-    outline_color: "&H00181513"
-    border_style: 3
-    outline: 13
-    shadow: 0
-    max_chars_per_line: 24
-  talking_subtitle:
-    font_size: 54
-    bold: true
-    primary_color: "&H00FFFFFF"       # Branco limpo
-    highlight_color: "&H009BE3F5"     # Champagne/dourado suave (BGR: F5 E3 9B)
-    outline_color: "&H00141211"
-    back_color: "&H66000000"
+    primary_color: "&H00FFFFFF"     # Branco puro (sem caixa atrás!)
+    back_color: "&H99000000"
+    outline_color: "&H55000000"
     border_style: 1
-    outline: 4
-    shadow: 2
-    max_words_per_chunk: 4
-    max_chars_per_line: 22
-  cta_badge:
-    font_size: 42
+    outline: 2
+    shadow: 3
+    max_chars_per_line: 26
+    default_duration_sec: 3.0
+  visual_phrase:
+    font_size: 64
     bold: true
-    primary_color: "&H00F2ECE4"       # Off-white editorial
-    back_color: "&HAA1E1A17"          # Fundo escuro sofisticado
-    outline_color: "&H001E1A17"
-    border_style: 3
-    outline: 12
-    shadow: 0
-    duration_sec: 3.0
+    primary_color: "&H00FFFFFF"
+    back_color: "&H99000000"
+    outline_color: "&H55000000"
+    border_style: 1
+    outline: 2
+    shadow: 3
+    max_chars_per_line: 26
+  talking_subtitle:
+    font_size: 58                   # Estilo D da Fran: Montserrat 58px branca limpa, 3 palavras, sem amarelo/caixa
+    bold: false
+    primary_color: "&H00FFFFFF"
+    highlight_color: "&H00FFFFFF"   # Sem palavra amarela (regra Estilo D da Fran!)
+    outline_color: "&H99000000"
+    back_color: "&H96000000"
+    border_style: 1
+    outline: 0.8
+    shadow: 2.8
+    max_words_per_chunk: 3
+    max_chars_per_line: 24
+  cta_badge:
+    font_size: 46
+    bold: true
+    primary_color: "&H00FFFFFF"
+    back_color: "&H99000000"
+    outline_color: "&H55000000"
+    border_style: 1
+    outline: 2
+    shadow: 3
+    duration_sec: 3.2
 
 # Arquétipos de formato e metas de duração/ritmo
 formats:
@@ -92,13 +105,13 @@ formats:
     min_duration_sec: 18
     ideal_duration_sec: 28
     max_duration_sec: 45
-    audio_mode: "clean_voice"         # loudnorm + filtro leve, sem trilha embutida
+    audio_mode: "clean_voice"         # loudnorm + filtro leve, sem trilha embutida, velocidade 1,2x
     remove_silences: true
     silence_threshold_db: -34
-    min_silence_duration_sec: 0.32
+    min_silence_duration_sec: 0.30
     silence_pad_sec: 0.08
     subtitles_enabled: true
-    micro_zoom_steps: [1.0, 1.045]
+    micro_zoom_steps: [1.0, 1.06]
   visual_tryon:
     label: "Look Visual + Frase"
     min_duration_sec: 7
