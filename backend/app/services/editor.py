@@ -291,7 +291,7 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
         else:
             concat_list = tmp_dir / "concat.txt"
             concat_list.write_text(
-                "\n".join(f"file '{sf.resolve()}'" for sf in seg_files) + "\n",
+                "\n".join(f"file '{sf.resolve().as_posix()}'" for sf in seg_files) + "\n",
                 encoding="utf-8",
             )
             proc = subprocess.run(
