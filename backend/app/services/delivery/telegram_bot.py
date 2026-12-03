@@ -24,6 +24,28 @@ def telegram_is_configured(db: Session) -> bool:
     return bool(token and chat_id)
 
 
+def send_telegram_text(db: Session, text: str, parse_mode: str = "Markdown") -> bool:
+    """Sends a lightweight notification message to the configured Telegram chat."""
+    settings = get_settings()
+    token = get_runtime_setting(db, "telegram_bot_token", settings.telegram_bot_token).strip()
+    chat_id = get_runtime_setting(db, "telegram_chat_id", settings.telegram_chat_id).strip()
+    if not token or not chat_id:
+        return False
+
+    base_url = f"https://api.telegram.org/bot{token}"
+    with httpx.Client(timeout=20.0) as client:
+        resp = client.post(
+            f"{base_url}/sendMessage",
+            json={
+                "chat_id": chat_id,
+                "text": text[:4000],
+                "parse_mode": parse_mode,
+            },
+        )
+    resp.raise_for_status()
+    return True
+
+
 def send_variation_to_telegram(
     db: Session,
     variation: VideoVariation,

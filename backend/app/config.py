@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     google_service_account_file: str = ""
     google_oauth_credentials_file: str = ""
     google_drive_output_folder_id: str = ""
-    drive_poll_interval_minutes: int = 0
+    drive_poll_interval_minutes: int = 30
 
     # Local Transcription (faster-whisper)
     whisper_enabled: bool = True

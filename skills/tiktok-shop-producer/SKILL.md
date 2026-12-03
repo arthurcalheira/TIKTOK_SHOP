@@ -11,13 +11,27 @@ Esta skill transforma o **Gemini Neon (via Antigravity — na nuvem ou no PC)** 
 
 Certifique-se de rodar os comandos a partir de `backend/` (ou definindo `PYTHONPATH=backend`) com o ambiente Python do projeto ativado e `ffmpeg` instalado.
 
+## Modo Rotina Automática (Antigravity Automation / "processa tudo de novo")
+
+Quando esta skill for acionada por uma **Automation agendada** (ou quando o usuário disser *"processa tudo de novo"* / *"processa as peças pendentes"*):
+
+1. Rode primeiro:
+   ```bash
+   PYTHONPATH=backend .venv/bin/python -m app.cli pending --sync
+   ```
+2. Se `pending_count == 0`, encerre imediatamente respondendo que não há peças novas pendentes (não renderize nem duplique nada).
+3. Se `pending_count > 0`, siga os Passos 2, 3 e 4 abaixo **apenas para as peças listadas em `pending_pieces`**, e ao finalizar envie um resumo automático no Telegram do usuário:
+   ```bash
+   PYTHONPATH=backend .venv/bin/python -m app.cli notify-telegram --message "🎬 Lote automático do Gemini Neon concluído! X novos vídeos renderizados e agendados no calendário. Confira no painel!"
+   ```
+
 ## Fluxo Completo (Passo a Passo)
 
 ### Passo 1 — Ingestão do Google Drive e Preparo Local
 Execute a ingestão da pasta compartilhada do Google Drive (suporta link público ou credencial OAuth) e o preparo local gratuito (`ffprobe`, detecção HDR, `faster-whisper` palavra-por-palavra, detecção de silêncios e geração de **storyboards visuais 4×3 com timestamps**):
 
 ```bash
-python3 -m app.cli ingest --drive-url "<LINK_DA_PASTA_DRIVE>" --prepare
+PYTHONPATH=backend .venv/bin/python -m app.cli ingest --drive-url "<LINK_DA_PASTA_DRIVE>" --prepare
 ```
 
 *(Se o usuário pedir para processar apenas uma peça específica, use `--piece "<nome>"`.)*

@@ -10,7 +10,7 @@ from app.models import Piece, ScheduleSlot, VideoVariation
 from app.schemas import EditPlanBundle
 from app.services.analytics import compute_analytics_summary, write_analytics_summary
 from app.services.delivery.exporter import export_variation_package
-from app.services.delivery.telegram_bot import send_variation_to_telegram
+from app.services.delivery.telegram_bot import send_telegram_text, send_variation_to_telegram
 from app.services.delivery.tiktok_drafts import upload_variation_to_tiktok_drafts
 from app.services.drive_sync import sync_drive_root
 from app.services.editor import render_variation
@@ -18,6 +18,7 @@ from app.services.planner import apply_edit_plan, generate_offline_plan
 from app.services.preparer import prepare_pieces
 from app.services.scheduler import generate_smart_schedule
 from app.services.utils import write_manifest
+from app.services.watcher import get_unplanned_pieces, poll_drive_and_notify
 
 
 def _print_json(data: dict) -> None:
@@ -45,6 +46,18 @@ def main(argv: list[str] | None = None) -> int:
     p_prep.add_argument("--piece", default=None, help="Filtrar por nome parcial de peça")
     p_prep.add_argument("--force", action="store_true", help="Reprocessar mesmo se já preparado")
     p_prep.add_argument("--no-whisper", action="store_true", help="Pular faster-whisper")
+
+    # pending (usado pela Automation do Gemini Neon para checar o que entrou de novo!)
+    p_pend = sub.add_parser("pending", help="Sincroniza novidades do Drive (opcional) e lista peças sem variações ainda")
+    p_pend.add_argument("--sync", action="store_true", help="Checar Drive e pré-preparar novidades antes de listar")
+    p_pend.add_argument("--no-whisper", action="store_true", help="Pular faster-whisper ao pré-preparar")
+
+    # watch-once
+    sub.add_parser("watch-once", help="Executa 1 ciclo do vigia automático do Drive + alerta no Telegram")
+
+    # notify-telegram
+    p_nt = sub.add_parser("notify-telegram", help="Envia uma mensagem resumo no Telegram configurado")
+    p_nt.add_argument("--message", required=True, help="Texto da notificação")
 
     # apply-plan
     p_plan = sub.add_parser("apply-plan", help="Importa edit_plan.json gerado pelo Gemini Neon, renderiza e agenda")
@@ -122,6 +135,41 @@ def main(argv: list[str] | None = None) -> int:
                 force=bool(args.force),
             )
             _print_json(prep)
+            return 0
+
+        if args.command == "pending":
+            sync_info = None
+            if args.sync:
+                sync_info = sync_drive_root(db, download_files=True)
+                unplanned_now = get_unplanned_pieces(db)
+                pids_to_prep = [p["piece_id"] for p in unplanned_now if p["prepared_count"] < p["video_count"]]
+                if pids_to_prep:
+                    prepare_pieces(
+                        db,
+                        piece_ids=pids_to_prep,
+                        enable_whisper=False if args.no_whisper else None,
+                    )
+            manifest_path = write_manifest(db)
+            analytics_path = write_analytics_summary(db)
+            pending_list = get_unplanned_pieces(db)
+            _print_json(
+                {
+                    "pending_count": len(pending_list),
+                    "pending_pieces": pending_list,
+                    "manifest_path": str(manifest_path),
+                    "analytics_summary_path": str(analytics_path),
+                    "sync": sync_info,
+                }
+            )
+            return 0
+
+        if args.command == "watch-once":
+            _print_json(poll_drive_and_notify(db, auto_prepare_new=True))
+            return 0
+
+        if args.command == "notify-telegram":
+            sent = send_telegram_text(db, args.message)
+            _print_json({"sent": sent})
             return 0
 
         if args.command == "apply-plan":

@@ -15,6 +15,8 @@ from app.config import REPO_ROOT, get_settings
 from app.database import SessionLocal, init_db
 from app.routers import analytics, delivery, drive, pieces, schedule, settings as settings_router, variations
 from app.services.delivery.telegram_bot import check_due_telegram_alerts
+from app.services.utils import get_runtime_setting
+from app.services.watcher import poll_drive_and_notify
 
 logger = logging.getLogger(__name__)
 bg_scheduler = BackgroundScheduler()
@@ -32,6 +34,22 @@ def _telegram_poll_job() -> None:
         db.close()
 
 
+def _drive_watcher_job() -> None:
+    db = SessionLocal()
+    try:
+        res = poll_drive_and_notify(db, auto_prepare_new=True)
+        if res.get("changed"):
+            logger.info(
+                "Vigia Drive detectou novidades: %s (notified=%s)",
+                res.get("new_pieces"),
+                res.get("notified"),
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Erro no vigia automático do Drive: %s", exc)
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
@@ -43,6 +61,25 @@ async def lifespan(_app: FastAPI):
             id="telegram_due_alerts",
             replace_existing=True,
         )
+        db = SessionLocal()
+        try:
+            poll_mins = int(
+                get_runtime_setting(
+                    db, "drive_poll_interval_minutes", str(get_settings().drive_poll_interval_minutes)
+                )
+                or "0"
+            )
+        finally:
+            db.close()
+        if poll_mins > 0:
+            bg_scheduler.add_job(
+                _drive_watcher_job,
+                "interval",
+                minutes=max(5, poll_mins),
+                id="drive_watcher",
+                replace_existing=True,
+                max_instances=1,
+            )
         bg_scheduler.start()
     try:
         yield

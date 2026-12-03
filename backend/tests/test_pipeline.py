@@ -413,3 +413,26 @@ def test_optional_vps_basic_auth(db_session, monkeypatch: pytest.MonkeyPatch):
         app.dependency_overrides.clear()
         get_settings.cache_clear()
 
+
+def test_unplanned_pieces_detection_for_automation(db_session):
+    from app.services.watcher import get_unplanned_pieces
+
+    p1 = Piece(name="Peça Nova", slug="peca-nova", drive_folder_id="f_new")
+    p2 = Piece(name="Peça Já Editada", slug="peca-ja-editada", drive_folder_id="f_done")
+    db_session.add_all([p1, p2])
+    db_session.flush()
+
+    db_session.add_all(
+        [
+            RawAsset(piece_id=p1.id, drive_file_id="a_new_1", filename="IMG_1.MOV", media_type="video", status="prepared"),
+            RawAsset(piece_id=p2.id, drive_file_id="a_done_1", filename="IMG_2.MOV", media_type="video", status="prepared"),
+            VideoVariation(piece_id=p2.id, variation_code="V1", title="Já pronta", segments_json="[]"),
+        ]
+    )
+    db_session.commit()
+
+    pending = get_unplanned_pieces(db_session)
+    assert len(pending) == 1
+    assert pending[0]["piece_name"] == "Peça Nova"
+
+
