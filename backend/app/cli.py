@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from app.database import SessionLocal, init_db
@@ -30,6 +31,48 @@ from app.services.watcher import get_unplanned_pieces, poll_drive_and_notify
 
 def _print_json(data: dict) -> None:
     print(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def _render_ids_parallel(variation_ids: list[int], workers: int = 2) -> tuple[list[dict], list[dict]]:
+    """Renders multiple variations in parallel using isolated DB sessions (safe with SQLite WAL)."""
+    if not variation_ids:
+        return [], []
+    eff_workers = max(1, min(int(workers or 1), len(variation_ids)))
+
+    def _run_one(vid: int) -> dict:
+        local_db = SessionLocal()
+        try:
+            v = render_variation(local_db, vid)
+            return {
+                "variation_id": v.id,
+                "variation_code": v.variation_code,
+                "render_path": v.render_path,
+                "duration_sec": v.rendered_duration_sec,
+            }
+        finally:
+            local_db.close()
+
+    rendered: list[dict] = []
+    errors: list[dict] = []
+    if eff_workers == 1:
+        for vid in variation_ids:
+            try:
+                rendered.append(_run_one(vid))
+            except Exception as exc:  # noqa: BLE001
+                errors.append({"variation_id": vid, "error": str(exc)})
+        return rendered, errors
+
+    with ThreadPoolExecutor(max_workers=eff_workers) as pool:
+        fut_map = {pool.submit(_run_one, vid): vid for vid in variation_ids}
+        for fut in as_completed(fut_map):
+            vid = fut_map[fut]
+            try:
+                rendered.append(fut.result())
+            except Exception as exc:  # noqa: BLE001
+                errors.append({"variation_id": vid, "error": str(exc)})
+
+    rendered.sort(key=lambda item: item["variation_id"])
+    return rendered, errors
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     p_plan = sub.add_parser("apply-plan", help="Importa edit_plan.json gerado pelo Gemini Neon, renderiza e agenda")
     p_plan.add_argument("--plan", required=True, help="Caminho do arquivo edit_plan.json")
     p_plan.add_argument("--render", action="store_true", help="Renderizar todas as variações importadas")
+    p_plan.add_argument("--workers", type=int, default=2, help="Renderizações paralelas (padrão 2)")
     p_plan.add_argument("--schedule", action="store_true", help="Agendar no Calendário Inteligente")
     p_plan.add_argument("--posts-per-day", type=int, default=None, help="Posts por dia (4 a 6)")
 
@@ -78,13 +122,17 @@ def main(argv: list[str] | None = None) -> int:
     p_auto.add_argument("--piece", default=None, help="Filtrar por nome parcial de peça")
     p_auto.add_argument("--variations", type=int, default=3, help="Variações por peça (padrão 3)")
     p_auto.add_argument("--render", action="store_true")
+    p_auto.add_argument("--workers", type=int, default=2, help="Renderizações paralelas (padrão 2)")
     p_auto.add_argument("--schedule", action="store_true")
     p_auto.add_argument("--posts-per-day", type=int, default=None)
 
     # render
-    p_ren = sub.add_parser("render", help="Renderiza variações pendentes com FFmpeg + ASS")
+    p_ren = sub.add_parser("render", help="Renderiza/re-renderiza variações com FFmpeg + Estilo D da Fran")
     p_ren.add_argument("--variation-id", type=int, default=None)
-    p_ren.add_argument("--all-planned", action="store_true")
+    p_ren.add_argument("--all-planned", action="store_true", help="Renderiza apenas variações com status planned/error")
+    p_ren.add_argument("--all", action="store_true", help="Re-renderiza TODAS as variações existentes com o novo estilo")
+    p_ren.add_argument("--piece", default=None, help="Filtrar por nome parcial de peça ao renderizar")
+    p_ren.add_argument("--workers", type=int, default=2, help="Renderizações paralelas (padrão 2)")
 
     # schedule
     p_sch = sub.add_parser("schedule", help="Gera grade do Calendário Inteligente (4–6/dia)")
@@ -203,11 +251,9 @@ def main(argv: list[str] | None = None) -> int:
             applied = apply_edit_plan(db, bundle)
             out: dict = {"applied": applied}
             if args.render:
-                rendered = []
-                for vid in applied["variation_ids"]:
-                    v = render_variation(db, vid)
-                    rendered.append({"variation_id": v.id, "render_path": v.render_path, "duration_sec": v.rendered_duration_sec})
+                rendered, errors = _render_ids_parallel(applied["variation_ids"], workers=args.workers)
                 out["rendered"] = rendered
+                out["errors"] = errors
             if args.schedule:
                 out["schedule"] = generate_smart_schedule(
                     db,
@@ -226,11 +272,9 @@ def main(argv: list[str] | None = None) -> int:
             applied = apply_edit_plan(db, bundle)
             out = {"applied": applied}
             if args.render:
-                rendered = []
-                for vid in applied["variation_ids"]:
-                    v = render_variation(db, vid)
-                    rendered.append({"variation_id": v.id, "render_path": v.render_path})
+                rendered, errors = _render_ids_parallel(applied["variation_ids"], workers=args.workers)
                 out["rendered"] = rendered
+                out["errors"] = errors
             if args.schedule:
                 out["schedule"] = generate_smart_schedule(
                     db,
@@ -241,16 +285,25 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "render":
-            ids = []
+            q = db.query(VideoVariation)
+            if args.piece:
+                matching_pids = [p.id for p in db.query(Piece).filter(Piece.name.ilike(f"%{args.piece}%")).all()]
+                q = q.filter(VideoVariation.piece_id.in_(matching_pids or [-1]))
             if args.variation_id:
                 ids = [args.variation_id]
+            elif args.all:
+                ids = [v.id for v in q.order_by(VideoVariation.id.asc()).all()]
             elif args.all_planned:
-                ids = [v.id for v in db.query(VideoVariation).filter(VideoVariation.status == "planned").all()]
-            rendered = []
-            for vid in ids:
-                v = render_variation(db, vid)
-                rendered.append({"variation_id": v.id, "render_path": v.render_path, "duration_sec": v.rendered_duration_sec})
-            _print_json({"rendered": rendered})
+                ids = [
+                    v.id
+                    for v in q.filter(VideoVariation.status.in_(["planned", "error"]))
+                    .order_by(VideoVariation.id.asc())
+                    .all()
+                ]
+            else:
+                ids = []
+            rendered, errors = _render_ids_parallel(ids, workers=args.workers)
+            _print_json({"rendered_count": len(rendered), "rendered": rendered, "errors": errors})
             return 0
 
         if args.command == "schedule":
