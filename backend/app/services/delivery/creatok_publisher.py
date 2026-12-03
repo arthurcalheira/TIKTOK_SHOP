@@ -212,13 +212,26 @@ def sync_and_list_products(
     for item in raw_items:
         pid = item.get("product_id") or item.get("id") or ""
         title = item.get("product_title") or item.get("title") or item.get("name") or str(pid)
+        raw_price = item.get("price") or item.get("sale_price") or item.get("display_price") or ""
+        if isinstance(raw_price, dict):
+            currency = raw_price.get("currency") or ""
+            amount = (
+                raw_price.get("sale_price")
+                or raw_price.get("formatted")
+                or raw_price.get("amount")
+                or raw_price.get("min_price")
+                or raw_price.get("original_price")
+                or ""
+            )
+            price_str = f"{currency} {amount}".strip()
+        else:
+            price_str = str(raw_price) if raw_price else ""
         products.append(
             {
                 "product_id": str(pid),
                 "product_title": str(title),
-                "price": item.get("price") or item.get("sale_price") or "",
+                "price": price_str,
                 "source": item.get("source") or source or "showcase",
-                "raw": item,
             }
         )
 
