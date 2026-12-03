@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fran Calheira · TikTok Shop Studio</title>
+  <meta
+    name="description"
+    content="Central editorial de produção, revisão em lote, calendário inteligente (4–6/dia) e entrega para TikTok Shop Brasil — 100% Gemini Neon via Antigravity."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Navigation Rail -->
+    <aside class="sidebar" aria-label="Navegação principal">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">FC</div>
+        <div class="brand-text">
+          <span class="brand-name">Fran Calheira</span>
+          <span class="brand-sub">TikTok Shop Studio</span>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="acervo" id="nav-acervo">
+          <span class="nav-index">01</span>
+          <span class="nav-label">Acervo &amp; Drive</span>
+        </button>
+        <button class="nav-item" data-tab="revisao" id="nav-revisao">
+          <span class="nav-index">02</span>
+          <span class="nav-label">Revisão em Lote</span>
+          <span class="nav-count" id="badge-revisao">0</span>
+        </button>
+        <button class="nav-item" data-tab="calendario" id="nav-calendario">
+          <span class="nav-index">03</span>
+          <span class="nav-label">Calendário 4–6/dia</span>
+          <span class="nav-count" id="badge-calendario">0</span>
+        </button>
+        <button class="nav-item" data-tab="metricas" id="nav-metricas">
+          <span class="nav-index">04</span>
+          <span class="nav-label">Métricas &amp; Loop</span>
+        </button>
+        <button class="nav-item" data-tab="config" id="nav-config">
+          <span class="nav-index">05</span>
+          <span class="nav-label">Playbook &amp; Config</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="engine-note">
+          <span class="engine-label">Direção Criativa</span>
+          <strong class="engine-value">Gemini Neon · Antigravity</strong>
+          <span class="engine-meta">US$ 0 API extra · Fuso BRT</span>
+        </div>
+        <div class="channel-dots" id="sidebar-channels">
+          <span class="channel-row" id="dot-export"><i class="dot on"></i> Pasta EDITADOS</span>
+          <span class="channel-row" id="dot-telegram"><i class="dot"></i> Bot Telegram</span>
+          <span class="channel-row" id="dot-tiktok"><i class="dot"></i> Rascunhos TikTok</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+      <!-- TAB 01: ACERVO & DRIVE -->
+      <section class="tab-panel active" id="panel-acervo" aria-labelledby="heading-acervo">
+        <header class="page-header">
+          <div>
+            <p class="eyebrow">Ingestão &amp; Preparo de Peças</p>
+            <h1 id="heading-acervo">Acervo do Google Drive</h1>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary" id="btn-open-import-plan">Importar Plano Neon (JSON)</button>
+            <button class="btn btn-secondary" id="btn-auto-plan-all">Auto-Planejar Offline</button>
+          </div>
+        </header>
+
+        <section class="surface sync-bar">
+          <div class="sync-inputs">
+            <label class="field">
+              <span class="field-label">Pasta raiz do Google Drive (1 subpasta = 1 peça)</span>
+              <input
+                type="url"
+                id="input-drive-url"
+                placeholder="https://drive.google.com/drive/folders/..."
+              />
+            </label>
+            <label class="field field-compact">
+              <span class="field-label">Filtrar peça (opcional)</span>
+              <input type="text" id="input-piece-filter" placeholder="Ex.: Calça Aladim" />
+            </label>
+          </div>
+          <div class="sync-controls">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="chk-download-files" />
+              <span>Baixar .MOV agora</span>
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="chk-prepare-assets" />
+              <span>Gerar storyboards + Whisper</span>
+            </label>
+            <button class="btn btn-primary" id="btn-sync-drive">Sincronizar Drive</button>
+          </div>
+        </section>
+
+        <div class="stats-strip" id="acervo-stats">
+          <article class="stat-cell">
+            <span class="stat-label">Peças catalogadas</span>
+            <strong class="stat-value" id="stat-pieces">0</strong>
+          </article>
+          <article class="stat-cell">
+            <span class="stat-label">Brutos (.MOV / .JPG)</span>
+            <strong class="stat-value" id="stat-assets">0</strong>
+          </article>
+          <article class="stat-cell">
+            <span class="stat-label">Preparados p/ Neon</span>
+            <strong class="stat-value" id="stat-prepared">0</strong>
+          </article>
+          <article class="stat-cell">
+            <span class="stat-label">Variações geradas</span>
+            <strong class="stat-value" id="stat-variations">0</strong>
+          </article>
+        </div>
+
+        <div class="pieces-grid" id="pieces-container">
+          <div class="empty-state">
+            <h3>Nenhuma peça sincronizada ainda</h3>
+            <p>
+              Clique em <strong>Sincronizar Drive</strong> acima (a pasta da Fran já está pré-preenchida)
+              ou rode <code>python3 -m app.cli ingest --prepare</code> pelo Gemini Neon no Antigravity.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 02: REVISÃO EM LOTE -->
+      <section class="tab-panel" id="panel-revisao" aria-labelledby="heading-revisao">
+        <header class="page-header">
+          <div>
+            <p class="eyebrow">Controle Editorial · Moda Fashion / Achadinho Chic</p>
+            <h1 id="heading-revisao">Revisão em Lote</h1>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary" id="btn-toggle-safezone">Overlay Safe Zone: OFF</button>
+            <button class="btn btn-secondary" id="btn-render-selected">Renderizar Pendentes</button>
+            <button class="btn btn-primary" id="btn-approve-selected">Aprovar &amp; Agendar Selecionados</button>
+          </div>
+        </header>
+
+        <div class="toolbar">
+          <div class="toolbar-filters">
+            <select id="filter-var-piece" aria-label="Filtrar por peça">
+              <option value="">Todas as peças</option>
+            </select>
+            <select id="filter-var-status" aria-label="Filtrar por status">
+              <option value="">Todos os status</option>
+              <option value="planned">Planejado (sem render)</option>
+              <option value="ready">Pronto para revisão</option>
+              <option value="approved">Aprovado</option>
+              <option value="scheduled">Agendado</option>
+              <option value="delivered">Entregue</option>
+              <option value="posted">Postado</option>
+              <option value="error">Com erro</option>
+            </select>
+          </div>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="chk-select-all-vars" />
+            <span>Selecionar todos visíveis</span>
+          </label>
+        </div>
+
+        <div class="review-grid" id="variations-container">
+          <div class="empty-state">
+            <h3>Fila de revisão vazia</h3>
+            <p>
+              Importe o <code>edit_plan.json</code> gerado pelo Gemini Neon (ou clique em
+              <strong>Auto-Planejar Offline</strong> na aba Acervo) para gerar 3–4 variações por peça.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 03: CALENDÁRIO INTELIGENTE -->
+      <section class="tab-panel" id="panel-calendario" aria-labelledby="heading-calendario">
+        <header class="page-header">
+          <div>
+            <p class="eyebrow">Escala Anti-Repetição · Horário de Brasília</p>
+            <h1 id="heading-calendario">Calendário Inteligente (4–6/dia)</h1>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary" id="btn-deliver-export-all">Exportar Pasta EDITADOS</button>
+            <button class="btn btn-primary" id="btn-generate-schedule">Gerar / Atualizar Grade</button>
+          </div>
+        </header>
+
+        <section class="surface schedule-controls">
+          <label class="field field-compact">
+            <span class="field-label">Posts por dia</span>
+            <select id="sched-ppd">
+              <option value="4">4 vídeos / dia</option>
+              <option value="5" selected>5 vídeos / dia (equilibrado)</option>
+              <option value="6">6 vídeos / dia (escala máxima)</option>
+            </select>
+          </label>
+          <label class="field field-compact">
+            <span class="field-label">Intervalo mín. mesma peça (h)</span>
+            <input type="number" id="sched-gap" value="36" min="12" max="120" step="6" />
+          </label>
+          <label class="field field-compact">
+            <span class="field-label">Começar em</span>
+            <input type="date" id="sched-start-date" />
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="sched-reschedule" />
+            <span>Reorganizar slots pendentes</span>
+          </label>
+        </section>
+
+        <div class="calendar-days" id="calendar-container">
+          <div class="empty-state">
+            <h3>Nenhum vídeo agendado ainda</h3>
+            <p>
+              Renderize e aprove suas variações na aba <strong>Revisão em Lote</strong> e clique em
+              <strong>Gerar / Atualizar Grade</strong> para distribuir automaticamente nos horários de pico do Brasil.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 04: MÉTRICAS & FEEDBACK LOOP -->
+      <section class="tab-panel" id="panel-metricas" aria-labelledby="heading-metricas">
+        <header class="page-header">
+          <div>
+            <p class="eyebrow">Inteligência Contínua · Retroalimenta o Gemini Neon</p>
+            <h1 id="heading-metricas">Métricas &amp; Vendas</h1>
+          </div>
+          <div class="header-actions">
+            <label class="btn btn-secondary file-btn">
+              Importar CSV do TikTok Studio
+              <input type="file" id="input-csv-file" accept=".csv,text/csv" hidden />
+            </label>
+          </div>
+        </header>
+
+        <div class="stats-strip" id="metrics-kpis">
+          <article class="stat-cell">
+            <span class="stat-label">Views totais</span>
+            <strong class="stat-value" id="kpi-views">0</strong>
+          </article>
+          <article class="stat-cell">
+            <span class="stat-label">Retenção 3s média</span>
+            <strong class="stat-value" id="kpi-ret">0%</strong>
+          </article>
+          <article class="stat-cell">
+            <span class="stat-label">Cliques no carrinho</span>
+            <strong class="stat-value" id="kpi-clicks">0</strong>
+          </article>
+          <article class="stat-cell">
+            <span class="stat-label">Pedidos / GMV</span>
+            <strong class="stat-value" id="kpi-gmv">0 · R$ 0</strong>
+          </article>
+        </div>
+
+        <div class="two-col">
+          <section class="surface">
+            <h2 class="section-title">Sinais Ativos para o Gemini Neon</h2>
+            <p class="muted">
+              Gravado automaticamente em <code>data/work/analytics_summary.json</code> e lido antes de cada nova leva.
+            </p>
+            <ul class="guidance-list" id="neon-guidance-list"></ul>
+
+            <h3 class="subsection-title">Ranking por Formato</h3>
+            <div class="mini-table-wrap">
+              <table class="data-table" id="table-top-formats">
+                <thead>
+                  <tr>
+                    <th>Formato</th>
+                    <th>Vídeos</th>
+                    <th>Views méd.</th>
+                    <th>Ret. 3s</th>
+                    <th>Vendas</th>
+                    <th>GMV</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+
+            <h3 class="subsection-title">Melhores Horários na Conta da Fran</h3>
+            <div class="mini-table-wrap">
+              <table class="data-table" id="table-top-hours">
+                <thead>
+                  <tr>
+                    <th>Hora (BRT)</th>
+                    <th>Vídeos</th>
+                    <th>Views méd.</th>
+                    <th>Vendas</th>
+                    <th>GMV</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="surface">
+            <h2 class="section-title">Registrar Resultado de Post</h2>
+            <form id="form-metric" class="form-grid">
+              <label class="field span-2">
+                <span class="field-label">Peça</span>
+                <input type="text" name="piece_name" required placeholder="Ex.: Calça Aladim" />
+              </label>
+              <label class="field">
+                <span class="field-label">Formato</span>
+                <select name="format_type">
+                  <option value="talking_head">Provador Falado</option>
+                  <option value="visual_tryon">Look Visual + Frase</option>
+                  <option value="detail_closeup">Detalhe &amp; Caimento</option>
+                  <option value="problem_solution">Dor → Solução</option>
+                  <option value="styling_multi">Styling / Coleção</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Hora da postagem (0–23)</span>
+                <input type="number" name="posted_hour" min="0" max="23" value="20" />
+              </label>
+              <label class="field span-2">
+                <span class="field-label">Hook usado</span>
+                <input type="text" name="hook_text" placeholder="Ex.: Olha o caimento dessa calça..." />
+              </label>
+              <label class="field">
+                <span class="field-label">Views</span>
+                <input type="number" name="views" min="0" value="0" />
+              </label>
+              <label class="field">
+                <span class="field-label">Retenção 3s (%)</span>
+                <input type="number" name="retention_3s_pct" min="0" max="100" step="0.1" value="0" />
+              </label>
+              <label class="field">
+                <span class="field-label">Cliques no carrinho</span>
+                <input type="number" name="product_clicks" min="0" value="0" />
+              </label>
+              <label class="field">
+                <span class="field-label">Pedidos</span>
+                <input type="number" name="orders" min="0" value="0" />
+              </label>
+              <label class="field">
+                <span class="field-label">GMV (R$)</span>
+                <input type="number" name="gmv_brl" min="0" step="0.01" value="0" />
+              </label>
+              <label class="field">
+                <span class="field-label">Comissão (R$)</span>
+                <input type="number" name="commission_brl" min="0" step="0.01" value="0" />
+              </label>
+              <label class="field span-2">
+                <span class="field-label">Áudio usado no TikTok</span>
+                <input type="text" name="sound_used" placeholder="Nome da música / trend" />
+              </label>
+              <div class="span-2">
+                <button type="submit" class="btn btn-primary btn-full">Salvar Métrica &amp; Atualizar Loop</button>
+              </div>
+            </form>
+          </section>
+        </div>
+
+        <section class="surface mt-24">
+          <h2 class="section-title">Histórico Recente</h2>
+          <div class="mini-table-wrap">
+            <table class="data-table" id="table-metric-records">
+              <thead>
+                <tr>
+                  <th>Peça</th>
+                  <th>Formato</th>
+                  <th>Hora</th>
+                  <th>Views</th>
+                  <th>Ret. 3s</th>
+                  <th>Cliques</th>
+                  <th>Vendas</th>
+                  <th>GMV</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- TAB 05: PLAYBOOK & CONFIGURAÇÕES -->
+      <section class="tab-panel" id="panel-config" aria-labelledby="heading-config">
+        <header class="page-header">
+          <div>
+            <p class="eyebrow">Integrações Oficiais &amp; Base de Conhecimento</p>
+            <h1 id="heading-config">Playbook &amp; Configurações</h1>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary" id="btn-copy-fran-guide">Copiar Guia da Fran (WhatsApp)</button>
+            <button class="btn btn-primary" id="btn-connect-tiktok">Conectar Rascunhos TikTok (OAuth)</button>
+          </div>
+        </header>
+
+        <div class="two-col">
+          <section class="surface">
+            <h2 class="section-title">Integrações &amp; Cadência</h2>
+            <form id="form-settings" class="form-grid">
+              <label class="field span-2">
+                <span class="field-label">URL Padrão do Google Drive</span>
+                <input type="url" name="default_drive_folder_url" />
+              </label>
+              <label class="field">
+                <span class="field-label">Posts por dia (padrão)</span>
+                <input type="number" name="posts_per_day" min="1" max="6" />
+              </label>
+              <label class="field">
+                <span class="field-label">Intervalo mín. mesma peça (h)</span>
+                <input type="number" name="min_hours_between_same_piece" min="12" max="120" />
+              </label>
+              <label class="field">
+                <span class="field-label">Telegram Bot Token</span>
+                <input type="password" name="telegram_bot_token" placeholder="123456:ABC..." />
+              </label>
+              <label class="field">
+                <span class="field-label">Telegram Chat ID</span>
+                <input type="text" name="telegram_chat_id" placeholder="Ex.: 987654321" />
+              </label>
+              <label class="field">
+                <span class="field-label">TikTok Client Key (Draft API)</span>
+                <input type="text" name="tiktok_client_key" />
+              </label>
+              <label class="field">
+                <span class="field-label">TikTok Client Secret</span>
+                <input type="password" name="tiktok_client_secret" />
+              </label>
+              <label class="field span-2">
+                <span class="field-label">ID da Pasta de Saída EDITADOS no Drive (opcional)</span>
+                <input type="text" name="google_drive_output_folder_id" placeholder="Opcional (requer Service Account / OAuth)" />
+              </label>
+              <div class="span-2">
+                <button type="submit" class="btn btn-primary btn-full">Salvar Configurações</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="surface">
+            <div class="doc-tabs">
+              <button class="doc-tab active" data-doc="playbook">Playbook Moda BR</button>
+              <button class="doc-tab" data-doc="fran">Guia de Gravação (Fran)</button>
+            </div>
+            <pre class="doc-viewer" id="doc-viewer-content">Carregando...</pre>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: IMPORTAR PLANO GEMINI NEON -->
+  <div class="modal-backdrop hidden" id="modal-import-plan" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Importar edit_plan.json (Gemini Neon)</h2>
+        <button class="icon-close" data-close-modal="modal-import-plan" aria-label="Fechar">&times;</button>
+      </div>
+      <p class="muted">
+        Cole abaixo o JSON gerado pelo Gemini Neon no Antigravity (ou carregue o arquivo <code>data/work/edit_plan.json</code>).
+      </p>
+      <textarea id="textarea-plan-json" rows="12" placeholder='{"generated_by": "gemini-neon-antigravity", "variations": [...]}'></textarea>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="modal-import-plan">Cancelar</button>
+        <button class="btn btn-primary" id="btn-submit-import-plan">Importar Variações</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: STORYBOARD / FICHA DE POSTAGEM -->
+  <div class="modal-backdrop hidden" id="modal-preview" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="modal-preview-title">Visualização</h2>
+        <button class="icon-close" data-close-modal="modal-preview" aria-label="Fechar">&times;</button>
+      </div>
+      <div id="modal-preview-body"></div>
+    </div>
+  </div>
+
+  <!-- DRAWER: EDITAR VARIAÇÃO EM 1 CLIQUE -->
+  <div class="modal-backdrop hidden" id="modal-edit-var" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="edit-var-heading">Editar Variação</h2>
+        <button class="icon-close" data-close-modal="modal-edit-var" aria-label="Fechar">&times;</button>
+      </div>
+      <form id="form-edit-var" class="form-grid">
+        <input type="hidden" name="id" />
+        <label class="field span-2">
+          <span class="field-label">Título interno</span>
+          <input type="text" name="title" required />
+        </label>
+        <label class="field">
+          <span class="field-label">Formato</span>
+          <select name="format_type">
+            <option value="talking_head">Provador Falado</option>
+            <option value="visual_tryon">Look Visual + Frase</option>
+            <option value="detail_closeup">Detalhe &amp; Caimento</option>
+            <option value="problem_solution">Dor → Solução</option>
+            <option value="styling_multi">Styling / Coleção</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Modo de Áudio</span>
+          <select name="audio_mode">
+            <option value="clean_voice">Voz limpa (p/ som viral em 2–4%)</option>
+            <option value="mute_for_trending">Mudo (p/ música viral 100% no app)</option>
+            <option value="auto">Automático</option>
+          </select>
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Hook Card (primeiros 2.8s na zona segura superior)</span>
+          <input type="text" name="hook_text" />
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Frase Central (para vídeos visuais)</span>
+          <input type="text" name="overlay_phrase" />
+        </label>
+        <label class="field">
+          <span class="field-label">CTA final (acima do carrinho)</span>
+          <input type="text" name="cta_text" />
+        </label>
+        <label class="field">
+          <span class="field-label">Busca do Produto no Carrinho</span>
+          <input type="text" name="product_search_hint" />
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Legenda TikTok (SEO em minúsculas)</span>
+          <textarea name="caption" rows="3"></textarea>
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Hashtags (separadas por espaço)</span>
+          <input type="text" name="hashtags" />
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Sugestões de Áudio em Alta (uma por linha)</span>
+          <textarea name="suggested_sounds" rows="2"></textarea>
+        </label>
+        <div class="span-2 inline-checks">
+          <label class="checkbox-inline">
+            <input type="checkbox" name="remove_silences" />
+            <span>Cortar silêncios (jump cuts)</span>
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" name="subtitles_enabled" />
+            <span>Legendas palavra-por-palavra (.ASS)</span>
+          </label>
+        </div>
+        <div class="modal-footer span-2">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-edit-var">Cancelar</button>
+          <button type="submit" class="btn btn-secondary" data-rerender="false">Salvar Texto</button>
+          <button type="submit" class="btn btn-primary" data-rerender="true">Salvar &amp; Re-renderizar MP4</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,1 +1,100 @@
-# TIKTOK_SHOP
+# Fran Calheira · TikTok Shop Studio
+
+Pipeline completo de **automação criativa, edição de vídeo, calendário inteligente (4–6/dia) e entrega para o celular** focado em **TikTok Shop Brasil (Moda Feminina / Afiliada)** — operando **100% com Gemini Neon via Antigravity (US\$ 0 de custo extra de API)**.
+
+---
+
+## Como o Sistema Funciona (Fluxo Ponta a Ponta)
+
+1. **Ingestão do Google Drive (`services/drive_sync.py`):** lê a pasta raiz (1 subpasta = 1 peça de roupa), deduplica arquivos pelo `drive_file_id` (nunca sobrescreve nomes repetidos como `IMG_2397.MOV`), e funciona tanto com **link público** quanto com **Google Drive OAuth / Service Account**.
+2. **Preparo Local Grátis (`services/preparer.py` + `transcriber.py`):**
+   - `ffprobe` identifica resolução, rotação e **HDR de iPhone** (HLG / Dolby Vision).
+   - `faster-whisper` local transcreve a fala em PT-BR **palavra por palavra** e detecta silêncios.
+   - Gera **storyboards visuais 4×3 com timestamp exato em cada frame** (`data/work/storyboards/`) para o **Gemini Neon** assistir os takes e agrupar looks (inclusive em pastas grandes como `Silva Braz`).
+3. **Cérebro Criativo — Gemini Neon no Antigravity (`skills/tiktok-shop-producer/SKILL.md`):**
+   - Você manda o link da pasta do Drive no Antigravity (na nuvem ou no PC).
+   - O Gemini Neon inspeciona os storyboards + transcrições + [`PLAYBOOK_TIKTOK_SHOP_MODA_BR.md`](docs/PLAYBOOK_TIKTOK_SHOP_MODA_BR.md) + resumo do **Feedback Loop** (`analytics_summary.json`), pesquisa os **áudios em alta da semana** e gera `edit_plan.json` com **3 a 4 variações reais anti-repetição por peça**.
+4. **Motor FFmpeg + `.ASS` (`services/editor.py` + `subtitles.py`):**
+   - Renderiza em `1080×1920`, `30fps`, `H.264 High`, conversão **HDR → SDR Rec.709** (cores fiéis sem lavar).
+   - Estética **"Moda Fashion / Achadinho Chic"**: Hook Card nos 2.8s iniciais, legendas dinâmicas palavra-por-palavra nos vídeos falados, frase central nos visuais, CTA sutil — tudo respeitando as **safe zones do carrinho laranja do TikTok Shop** (660px inferiores livres!).
+   - Áudio inteligente: **voz limpa (`loudnorm -14 LUFS`) sem trilha** nos vídeos falados e **mudo sem ruído ambiente** nos visuais (pronto para escolher o som viral nativo no app do TikTok!).
+5. **Painel Web de Revisão em Lote (`frontend/`):** preview vertical 9:16 com **botão de overlay das Safe Zones**, edição rápida de hook/legenda/hashtags/cortes, re-render em 1 clique e aprovação em lote.
+6. **Calendário Inteligente (4–6/dia) & Entrega Segura pro Celular:**
+   - Distribui automaticamente nos horários de pico de moda no Brasil (`America/Sao_Paulo`), intercalando formatos e garantindo **mínimo 36h entre variações da mesma peça** (evita penalidade de conteúdo repetitivo).
+   - Entrega por **3 canais 100% seguros (zero ban/shadowban)**:
+     - **Bot do Telegram:** dispara 10 min antes do horário com o MP4 + mensagem separada só com a legenda pronta pra copiar em 1 toque + peça do carrinho + sugestão de música em alta.
+     - **TikTok Content Posting API (Rascunhos / Inbox `video.upload`):** envia o MP4 direto para os Rascunhos do app do TikTok.
+     - **Pasta `EDITADOS` (local / Google Drive):** organizada por `YYYY-MM-DD/HHhMM_peca/` com `FICHA_POSTAGEM.txt`.
+7. **Módulo de Métricas & Feedback Loop:** registre views, retenção 3s, cliques no carrinho e vendas (ou importe CSV do TikTok Studio) → atualiza `data/work/analytics_summary.json`, retroalimentando as próximas direções do Gemini Neon e os pesos dos horários!
+
+---
+
+## Instalação Rápida
+
+### Opção A — Rodar direto no seu PC (Linux / macOS / WSL)
+Pré-requisitos: **Python 3.11+** e **FFmpeg** instalados (`sudo apt install ffmpeg` no Ubuntu/WSL ou `brew install ffmpeg` no macOS).
+
+```bash
+chmod +x run.sh
+./run.sh
+```
+
+Abra no navegador: **http://localhost:8000** (também acessível no celular pela mesma rede Wi-Fi usando o IP do seu PC!).
+
+### Opção B — Docker (PC ou VPS na nuvem)
+```bash
+cp .env.example .env
+docker compose up --build -d
+```
+
+---
+
+## Uso no Dia a Dia com Gemini Neon (Antigravity)
+
+Basta abrir este projeto no **Antigravity** (ou mandar o link neste chat) e pedir:
+
+> *"Processa a pasta https://drive.google.com/drive/folders/... usando a skill `tiktok-shop-producer`"*
+
+Comandos CLI que o Gemini Neon (ou você no terminal) utiliza:
+
+```bash
+export PYTHONPATH=backend
+
+# 1. Sincronizar pasta do Drive, baixar e gerar storyboards + transcrições
+.venv/bin/python -m app.cli ingest --drive-url "https://drive.google.com/drive/folders/..." --prepare
+
+# 2. Aplicar edit_plan.json gerado pelo Gemini Neon, renderizar tudo e agendar 5/dia
+.venv/bin/python -m app.cli apply-plan --plan data/work/edit_plan.json --render --schedule --posts-per-day 5
+
+# 3. Exportar pasta EDITADOS e/ou disparar no Telegram / TikTok Rascunhos
+.venv/bin/python -m app.cli deliver --channel export
+```
+
+---
+
+## Configurando as Integrações Opcionais
+
+- **Bot do Telegram (recomendado — leva 1 minuto, 100% grátis):**
+  1. Fale com `@BotFather` no Telegram → `/newbot` → copie o `TELEGRAM_BOT_TOKEN`.
+  2. Fale com `@userinfobot` → pegue seu `TELEGRAM_CHAT_ID`.
+  3. Cole ambos na aba **Playbook & Config** do Painel Web (ou no `.env`).
+- **TikTok Rascunhos API (`video.upload`):**
+  1. Crie um app em [developers.tiktok.com](https://developers.tiktok.com/) adicionando o produto **Content Posting API** (escopo `video.upload` — envia para Rascunhos/Inbox).
+  2. Informe `TIKTOK_CLIENT_KEY` e `TIKTOK_CLIENT_SECRET` na aba **Playbook & Config** e clique em **Conectar Rascunhos TikTok (OAuth)**.
+
+---
+
+## Documentação Operacional Incluída
+
+- [`docs/PLAYBOOK_TIKTOK_SHOP_MODA_BR.md`](docs/PLAYBOOK_TIKTOK_SHOP_MODA_BR.md) — Pesquisa completa de formatos, hooks, safe zones, anti-repetição, SEO, horários BR e compliance TikTok Shop Brasil.
+- [`docs/GUIA_GRAVACAO_FRAN.md`](docs/GUIA_GRAVACAO_FRAN.md) — Guia curto pronto para copiar e mandar no WhatsApp da Fran Calheira.
+- [`config/playbook_rules.yaml`](config/playbook_rules.yaml) — Parâmetros técnicos de vídeo, tipografia, safe zones e grade de horários.
+- [`skills/tiktok-shop-producer/SKILL.md`](skills/tiktok-shop-producer/SKILL.md) — Skill oficial do Gemini Neon para operar o fluxo completo.
+
+---
+
+## Testes Automatizados
+
+```bash
+.venv/bin/pytest backend/tests -v
+```

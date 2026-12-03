@@ -1,0 +1,14 @@
+services:
+  tiktok-shop-studio:
+    build: .
+    container_name: fran-tiktok-shop-studio
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config
+      - ./docs:/app/docs
+    restart: unless-stopped

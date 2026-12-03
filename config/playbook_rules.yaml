@@ -1,0 +1,185 @@
+# Regras operacionais oficiais — TikTok Shop Brasil (Moda Feminina / Fran Calheira)
+# Este arquivo é lido pelo motor FFmpeg, gerador de legendas .ASS, agendador 4-6/dia
+# e pelo cérebro criativo (Gemini Neon via Antigravity Skill).
+
+brand:
+  creator_name: "Fran Calheira"
+  market: "BR"
+  timezone: "America/Sao_Paulo"
+  aesthetic: "moda_fashion_achadinho_chic"
+  role: "tiktok_shop_affiliate"
+
+video_spec:
+  width: 1080
+  height: 1920
+  fps: 30
+  video_codec: "libx264"
+  preset: "medium"
+  crf: 20
+  pixel_format: "yuv420p"
+  color_primaries: "bt709"
+  color_trc: "bt709"
+  colorspace: "bt709"
+  audio_codec: "aac"
+  audio_bitrate: "192k"
+  audio_sample_rate: 48000
+  target_lufs: -14.0
+  true_peak_db: -1.5
+
+# Safe zones oficiais TikTok Shop 1080x1920 (considerando botão do carrinho laranja!)
+safe_zones:
+  top_blocked_px: 240
+  bottom_blocked_px: 660   # Carrinho laranja + @usuario + descrição + música
+  left_margin_px: 120
+  right_margin_px: 240     # Botões laterais de engajamento
+  hook_top_margin_px: 255
+  visual_phrase_y_px: 840
+  subtitle_bottom_margin_px: 690
+  cta_bottom_margin_px: 675
+
+# Tipografia limpa "Moda Fashion / Achadinho Chic" (estilo nativo TikTok/CapCut)
+typography:
+  font_primary: "Lato"
+  font_fallback: "DejaVu Sans"
+  hook_card:
+    font_size: 48
+    bold: true
+    primary_color: "&H00FFFFFF"       # Branco puro
+    back_color: "&H99141211"          # Caixa escura quente translúcida
+    outline_color: "&H00141211"
+    border_style: 3                   # Opaque/translucent box (estilo nativo TikTok)
+    outline: 14
+    shadow: 0
+    max_chars_per_line: 24
+    default_duration_sec: 2.8
+  visual_phrase:
+    font_size: 52
+    bold: true
+    primary_color: "&H00FFFFFF"
+    back_color: "&H80181513"
+    outline_color: "&H00181513"
+    border_style: 3
+    outline: 13
+    shadow: 0
+    max_chars_per_line: 24
+  talking_subtitle:
+    font_size: 54
+    bold: true
+    primary_color: "&H00FFFFFF"       # Branco limpo
+    highlight_color: "&H009BE3F5"     # Champagne/dourado suave (BGR: F5 E3 9B)
+    outline_color: "&H00141211"
+    back_color: "&H66000000"
+    border_style: 1
+    outline: 4
+    shadow: 2
+    max_words_per_chunk: 4
+    max_chars_per_line: 22
+  cta_badge:
+    font_size: 42
+    bold: true
+    primary_color: "&H00F2ECE4"       # Off-white editorial
+    back_color: "&HAA1E1A17"          # Fundo escuro sofisticado
+    outline_color: "&H001E1A17"
+    border_style: 3
+    outline: 12
+    shadow: 0
+    duration_sec: 3.0
+
+# Arquétipos de formato e metas de duração/ritmo
+formats:
+  talking_head:
+    label: "Provador Falado"
+    min_duration_sec: 18
+    ideal_duration_sec: 28
+    max_duration_sec: 45
+    audio_mode: "clean_voice"         # loudnorm + filtro leve, sem trilha embutida
+    remove_silences: true
+    silence_threshold_db: -34
+    min_silence_duration_sec: 0.32
+    silence_pad_sec: 0.08
+    subtitles_enabled: true
+    micro_zoom_steps: [1.0, 1.045]
+  visual_tryon:
+    label: "Look Visual + Frase"
+    min_duration_sec: 7
+    ideal_duration_sec: 11
+    max_duration_sec: 16
+    audio_mode: "mute_for_trending"   # silenciado p/ música viral nativa no app
+    remove_silences: false
+    target_cut_interval_sec: 1.8
+    subtitles_enabled: false
+    micro_zoom_steps: [1.0, 1.03, 1.06]
+  detail_closeup:
+    label: "Detalhe & Caimento"
+    min_duration_sec: 9
+    ideal_duration_sec: 13
+    max_duration_sec: 18
+    audio_mode: "mute_for_trending"
+    remove_silences: false
+    target_cut_interval_sec: 1.6
+    subtitles_enabled: false
+    micro_zoom_steps: [1.05, 1.0, 1.08]
+  problem_solution:
+    label: "Dor → Solução"
+    min_duration_sec: 16
+    ideal_duration_sec: 25
+    max_duration_sec: 38
+    audio_mode: "clean_voice"
+    remove_silences: true
+    silence_threshold_db: -34
+    min_silence_duration_sec: 0.30
+    silence_pad_sec: 0.08
+    subtitles_enabled: true
+    micro_zoom_steps: [1.0, 1.05]
+  styling_multi:
+    label: "Styling / Coleção"
+    min_duration_sec: 20
+    ideal_duration_sec: 32
+    max_duration_sec: 48
+    audio_mode: "auto"
+    remove_silences: true
+    target_cut_interval_sec: 2.2
+    subtitles_enabled: true
+    micro_zoom_steps: [1.0, 1.04]
+
+# Calendário Inteligente — Alto Volume (4 a 6 posts/dia, horário de Brasília)
+scheduling:
+  default_posts_per_day: 5
+  min_posts_per_day: 4
+  max_posts_per_day: 6
+  min_hours_between_same_piece: 36    # Anti-repetição TikTok Shop
+  avoid_consecutive_same_format: true
+  weekday_slots:
+    - { time: "08:30", preferred_formats: ["visual_tryon", "detail_closeup"], priority: 4, label: "Manhã Scroll" }
+    - { time: "12:15", preferred_formats: ["talking_head", "problem_solution"], priority: 2, label: "Pico Almoço" }
+    - { time: "15:30", preferred_formats: ["detail_closeup", "visual_tryon"], priority: 5, label: "Pausa Tarde" }
+    - { time: "18:15", preferred_formats: ["problem_solution", "talking_head", "styling_multi"], priority: 3, label: "Fim Expediente" }
+    - { time: "20:15", preferred_formats: ["talking_head", "problem_solution"], priority: 1, label: "Nobre Conversão #1" }
+    - { time: "21:45", preferred_formats: ["visual_tryon", "detail_closeup"], priority: 6, label: "Pré-Sono Impulso" }
+  weekend_slots:
+    - { time: "10:00", preferred_formats: ["visual_tryon", "detail_closeup"], priority: 4, label: "Manhã FDS" }
+    - { time: "13:00", preferred_formats: ["talking_head", "styling_multi"], priority: 2, label: "Almoço FDS" }
+    - { time: "16:00", preferred_formats: ["detail_closeup", "styling_multi", "visual_tryon"], priority: 5, label: "Tarde FDS" }
+    - { time: "19:00", preferred_formats: ["talking_head", "problem_solution"], priority: 3, label: "Início Noite FDS" }
+    - { time: "20:45", preferred_formats: ["talking_head", "problem_solution"], priority: 1, label: "Nobre FDS #1" }
+    - { time: "22:00", preferred_formats: ["visual_tryon"], priority: 6, label: "Noite Impulso FDS" }
+
+# Regras SEO e Copy
+seo:
+  max_hashtags: 5
+  base_hashtags:
+    - "#tiktokshopbrasil"
+    - "#achadinhostiktokshop"
+    - "#modafeminina"
+  occasion_hashtags:
+    - "#lookdodia"
+    - "#provadorreal"
+    - "#achadinhosdemoda"
+    - "#estilo"
+    - "#looksfemininos"
+  forbidden_claims:
+    - "emagrece"
+    - "garantido"
+    - "milagroso"
+    - "cura"
+    - "100% original de grife"

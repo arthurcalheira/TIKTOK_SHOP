@@ -1,0 +1,386 @@
+from __future__ import annotations
+
+import json
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.database import Base, get_db
+from app.main import app
+from app.models import Piece, RawAsset, ScheduleSlot, VideoVariation
+from app.schemas import EditPlanBundle
+from app.services.analytics import compute_analytics_summary, import_tiktok_csv, record_metric
+from app.services.delivery.exporter import export_variation_package
+from app.services.drive_sync import _classify_tooltip, extract_drive_folder_id
+from app.services.editor import render_variation
+from app.services.planner import apply_edit_plan, generate_offline_plan
+from app.services.preparer import generate_storyboard, prepare_asset, probe_media
+from app.services.scheduler import generate_smart_schedule
+from app.services.subtitles import TimelineMapping, build_ass_subtitles, map_words_to_output_timeline
+from app.services.transcriber import compute_speech_intervals, detect_silences
+
+
+@pytest.fixture()
+def db_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("WHISPER_ENABLED", "false")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+
+    db_file = tmp_path / "test.db"
+    engine = create_engine(f"sqlite:///{db_file}", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    session = TestingSession()
+    try:
+        yield session
+    finally:
+        session.close()
+        get_settings.cache_clear()
+
+
+def _make_synthetic_video(out_path: Path, duration_sec: float = 5.0, vertical: bool = True) -> Path:
+    """Creates a synthetic H.264 video with alternating audio tone + silence for real FFmpeg tests."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    size = "720x1280" if vertical else "1280x720"
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        f"testsrc2=size={size}:rate=30:duration={duration_sec}",
+        "-f",
+        "lavfi",
+        "-i",
+        f"aevalsrc='if(lt(mod(t,2.5),1.5),0.15*sin(2*PI*440*t),0)':s=48000:d={duration_sec}",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        str(out_path),
+    ]
+    subprocess.run(cmd, check=True, capture_output=True)
+    return out_path
+
+
+def test_drive_url_parsing_and_tooltip_classification():
+    fid = extract_drive_folder_id("https://drive.google.com/drive/folders/1wQ633RlvdcPILcMXccUsZxTQ6ENfnH6x?usp=sharing")
+    assert fid == "1wQ633RlvdcPILcMXccUsZxTQ6ENfnH6x"
+
+    name, kind = _classify_tooltip("Calça Aladim  Shared folder")
+    assert name == "Calça Aladim"
+    assert kind == "folder"
+
+    name2, kind2 = _classify_tooltip("IMG_2397.MOV Video")
+    assert name2 == "IMG_2397.MOV"
+    assert kind2 == "video"
+
+    name3, kind3 = _classify_tooltip("IMG_2522.JPG Image")
+    assert name3 == "IMG_2522.JPG"
+    assert kind3 == "image"
+
+
+def test_duplicate_filename_dedup_and_media_preparation(db_session, tmp_path: Path):
+    """Verifies identical filenames (like 3x IMG_2397.MOV in Vestido preto) stay unique by drive_file_id."""
+    piece = Piece(name="Vestido preto", slug="vestido-preto", drive_folder_id="folder_vp")
+    db_session.add(piece)
+    db_session.flush()
+
+    vid1 = _make_synthetic_video(tmp_path / "raw1.mov", duration_sec=4.5)
+    vid2 = _make_synthetic_video(tmp_path / "raw2.mov", duration_sec=4.0)
+
+    a1 = RawAsset(
+        piece_id=piece.id,
+        drive_file_id="1KXzS7wGT5KGFDhwum_A",
+        filename="IMG_2397.MOV",
+        media_type="video",
+        local_path=str(vid1),
+    )
+    a2 = RawAsset(
+        piece_id=piece.id,
+        drive_file_id="1wJ0E5gsNE08_B",
+        filename="IMG_2397.MOV",
+        media_type="video",
+        local_path=str(vid2),
+    )
+    db_session.add_all([a1, a2])
+    db_session.commit()
+
+    prepare_asset(db_session, a1, enable_whisper=False)
+    prepare_asset(db_session, a2, enable_whisper=False)
+
+    assert a1.status == "prepared"
+    assert a2.status == "prepared"
+    assert a1.duration_sec and a1.duration_sec >= 4.0
+    assert a1.storyboard_path and Path(a1.storyboard_path).exists()
+    assert a1.storyboard_path != a2.storyboard_path
+
+    silences = detect_silences(vid1)
+    assert len(silences) >= 1
+    active = compute_speech_intervals(4.5, silences)
+    assert len(active) >= 1
+
+
+def test_ass_subtitles_safe_zones_and_word_timeline_mapping(tmp_path: Path):
+    words_by_asset = {
+        1: [
+            {"word": "Olha", "start": 2.0, "end": 2.3},
+            {"word": "esse", "start": 2.3, "end": 2.6},
+            {"word": "caimento", "start": 2.6, "end": 3.1},
+        ]
+    }
+    timeline = [TimelineMapping(asset_id=1, src_start=1.5, src_end=4.5, out_start=0.0, out_end=3.0)]
+    mapped = map_words_to_output_timeline(words_by_asset, timeline)
+    assert len(mapped) == 3
+    assert mapped[0]["start"] == pytest.approx(0.5, abs=0.01)
+
+    ass_path = build_ass_subtitles(
+        output_path=tmp_path / "out.ass",
+        total_duration_sec=8.0,
+        hook_text="Olha o caimento dessa calça aladim",
+        hook_duration_sec=2.8,
+        overlay_phrase="Tecido fluido que não marca",
+        cta_text="Deixei no carrinho laranja",
+        mapped_words=mapped,
+        subtitles_enabled=True,
+    )
+    content = ass_path.read_text(encoding="utf-8")
+    assert "PlayResX: 1080" in content
+    assert "PlayResY: 1920" in content
+    # MarginV=690 keeps subtitles safely above TikTok Shop's 660px bottom cart overlay
+    assert ",120,240,690,1" in content
+    assert "HookCard" in content
+    assert "CtaBadge" in content
+    assert "caimento" in content
+
+
+def test_full_neon_plan_render_schedule_and_export(db_session, tmp_path: Path):
+    """End-to-end test: Neon EditPlanBundle -> FFmpeg 1080x1920 render -> 5/day anti-repetition calendar -> EDITADOS export."""
+    vid_a = _make_synthetic_video(tmp_path / "calca_a.mov", duration_sec=5.0)
+    vid_b = _make_synthetic_video(tmp_path / "vestido_b.mov", duration_sec=5.0)
+
+    p1 = Piece(name="Calça Aladim", slug="calca-aladim", drive_folder_id="f1")
+    p2 = Piece(name="Vestido azul", slug="vestido-azul", drive_folder_id="f2")
+    db_session.add_all([p1, p2])
+    db_session.flush()
+
+    a1 = RawAsset(
+        piece_id=p1.id,
+        drive_file_id="asset_f1_1",
+        filename="IMG_0594.MOV",
+        media_type="video",
+        local_path=str(vid_a),
+        duration_sec=5.0,
+        width=720,
+        height=1280,
+        fps=30.0,
+        has_audio=True,
+        has_speech=True,
+        words_json=json.dumps([{"word": "Caimento", "start": 0.5, "end": 1.0}, {"word": "perfeito", "start": 1.0, "end": 1.6}]),
+        status="prepared",
+    )
+    a2 = RawAsset(
+        piece_id=p2.id,
+        drive_file_id="asset_f2_1",
+        filename="IMG_5364.MOV",
+        media_type="video",
+        local_path=str(vid_b),
+        duration_sec=5.0,
+        width=720,
+        height=1280,
+        fps=30.0,
+        has_audio=True,
+        has_speech=False,
+        status="prepared",
+    )
+    db_session.add_all([a1, a2])
+    db_session.commit()
+
+    # 1. Import a Gemini Neon plan
+    bundle = EditPlanBundle.model_validate(
+        {
+            "generated_by": "gemini-neon-antigravity",
+            "variations": [
+                {
+                    "piece_name": "Calça Aladim",
+                    "variation_code": "V1_PROVADOR",
+                    "title": "Provador real Calça Aladim",
+                    "format_type": "talking_head",
+                    "audio_mode": "clean_voice",
+                    "remove_silences": False,
+                    "subtitles_enabled": True,
+                    "hook_text": "Olha esse caimento no corpo",
+                    "cta_text": "Link no carrinho laranja",
+                    "caption": "calça aladim com caimento lindo",
+                    "hashtags": ["#calcaaladim", "#tiktokshopbrasil"],
+                    "segments": [{"asset_id": a1.id, "start_sec": 0.2, "end_sec": 3.8, "zoom": 1.0}],
+                },
+                {
+                    "piece_name": "Calça Aladim",
+                    "variation_code": "V2_VISUAL",
+                    "title": "Visual curto Calça Aladim",
+                    "format_type": "visual_tryon",
+                    "audio_mode": "mute_for_trending",
+                    "remove_silences": False,
+                    "subtitles_enabled": False,
+                    "hook_text": "POV: achado de moda",
+                    "overlay_phrase": "Super fluida pro verão",
+                    "cta_text": "Link no carrinho",
+                    "caption": "achadinho calça aladim",
+                    "hashtags": ["#calcaaladim", "#modafeminina"],
+                    "segments": [{"asset_id": a1.id, "start_sec": 1.0, "end_sec": 4.2, "zoom": 1.05}],
+                },
+                {
+                    "piece_name": "Vestido azul",
+                    "variation_code": "V1_LOOK",
+                    "title": "Look Vestido azul",
+                    "format_type": "visual_tryon",
+                    "audio_mode": "mute_for_trending",
+                    "hook_text": "O vestido azul mais lindo do TikTok Shop",
+                    "cta_text": "Deixei no carrinho",
+                    "caption": "vestido azul fresco",
+                    "hashtags": ["#vestidoazul", "#tiktokshopbrasil"],
+                    "segments": [{"asset_id": a2.id, "start_sec": 0.3, "end_sec": 3.5, "zoom": 1.0}],
+                },
+            ],
+        }
+    )
+    applied = apply_edit_plan(db_session, bundle)
+    assert applied["created"] == 3
+
+    # 2. Real FFmpeg render on all 3 variations
+    for vid in applied["variation_ids"]:
+        rendered = render_variation(db_session, vid)
+        assert rendered.status == "ready"
+        assert rendered.render_path and Path(rendered.render_path).exists()
+        assert rendered.thumb_path and Path(rendered.thumb_path).exists()
+        probe = probe_media(Path(rendered.render_path))
+        assert probe.width == 1080
+        assert probe.height == 1920
+        assert probe.duration_sec >= 2.5
+
+    # 3. Smart schedule enforcing >= 36h between same-piece variations
+    sched = generate_smart_schedule(
+        db_session,
+        posts_per_day=5,
+        min_hours_between_same_piece=36,
+        start_date_str="2026-12-10",
+    )
+    assert sched["scheduled_count"] == 3
+
+    slots = db_session.query(ScheduleSlot).order_by(ScheduleSlot.scheduled_at.asc()).all()
+    p1_times = [
+        s.scheduled_at
+        for s in slots
+        if db_session.get(VideoVariation, s.variation_id).piece_id == p1.id
+    ]
+    assert len(p1_times) == 2
+    gap_hours = abs((p1_times[1] - p1_times[0]).total_seconds()) / 3600.0
+    assert gap_hours >= 36.0
+
+    # 4. Export EDITADOS package + posting sheet
+    first_var = db_session.get(VideoVariation, applied["variation_ids"][0])
+    exported = export_variation_package(db_session, first_var, slot=slots[0])
+    assert Path(exported["mp4_path"]).exists()
+    sheet_content = Path(exported["sheet_path"]).read_text(encoding="utf-8")
+    assert "CARRINHO DO TIKTOK SHOP" in sheet_content
+    assert "Calça Aladim" in sheet_content
+
+
+def test_offline_planner_and_analytics_feedback_loop(db_session, tmp_path: Path):
+    vid = _make_synthetic_video(tmp_path / "saia.mov", duration_sec=8.0)
+    p = Piece(name="Saia babado", slug="saia-babado", drive_folder_id="fs1")
+    db_session.add(p)
+    db_session.flush()
+    a = RawAsset(
+        piece_id=p.id,
+        drive_file_id="asset_saia_1",
+        filename="IMG_0722.MOV",
+        media_type="video",
+        local_path=str(vid),
+        duration_sec=8.0,
+        has_audio=True,
+        has_speech=False,
+        status="prepared",
+    )
+    db_session.add(a)
+    db_session.commit()
+
+    plan = generate_offline_plan(db_session, piece_ids=[p.id], variations_per_piece=3)
+    assert len(plan.variations) == 3
+    codes = {v.variation_code for v in plan.variations}
+    assert len(codes) == 3
+
+    # Record metrics + CSV import and verify feedback loop rankings
+    record_metric(
+        db_session,
+        {
+            "piece_name": "Saia babado",
+            "format_type": "talking_head",
+            "hook_text": "Olha esse caimento real",
+            "posted_at": datetime(2026, 12, 2, 20, 15, tzinfo=timezone.utc),
+            "posted_hour": 20,
+            "views": 18500,
+            "retention_3s_pct": 64.5,
+            "product_clicks": 420,
+            "orders": 19,
+            "gmv_brl": 1890.0,
+            "commission_brl": 226.8,
+        },
+    )
+    csv_sample = (
+        "piece_name,format_type,hook_text,posted_hour,views,retention_3s_pct,product_clicks,orders,gmv_brl\n"
+        "Calça Aladim,visual_tryon,POV achadinho chic,12,9200,58.0,160,7,680.50\n"
+    )
+    imp = import_tiktok_csv(db_session, csv_sample)
+    assert imp["imported"] == 1
+
+    summary = compute_analytics_summary(db_session)
+    assert summary["total_records"] == 2
+    assert summary["totals"]["orders"] == 26
+    assert summary["top_formats"][0]["format_type"] == "talking_head"
+    assert summary["top_hours"][0]["hour"] == 20
+    assert any("talking_head" in line for line in summary["creative_guidance_for_neon"])
+
+
+def test_fastapi_endpoints_smoke(db_session):
+    def override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        client = TestClient(app)
+        r_health = client.get("/api/health")
+        assert r_health.status_code == 200
+        assert r_health.json()["status"] == "ok"
+
+        r_home = client.get("/")
+        assert r_home.status_code == 200
+        assert "Fran Calheira" in r_home.text
+
+        r_pb = client.get("/api/docs/playbook")
+        assert r_pb.status_code == 200
+        assert "Safe Zones" in r_pb.text
+
+        r_pieces = client.get("/api/pieces")
+        assert r_pieces.status_code == 200
+        assert "pieces" in r_pieces.json()
+
+        r_sched = client.get("/api/schedule")
+        assert r_sched.status_code == 200
+        assert "days" in r_sched.json()
+    finally:
+        app.dependency_overrides.clear()
