@@ -384,3 +384,32 @@ def test_fastapi_endpoints_smoke(db_session):
         assert "days" in r_sched.json()
     finally:
         app.dependency_overrides.clear()
+
+
+def test_optional_vps_basic_auth(db_session, monkeypatch: pytest.MonkeyPatch):
+    import base64
+    from app.config import get_settings
+
+    monkeypatch.setenv("PANEL_USERNAME", "fran")
+    monkeypatch.setenv("PANEL_PASSWORD", "segredo123")
+    get_settings.cache_clear()
+
+    def override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        client = TestClient(app)
+        # Health remains accessible
+        assert client.get("/api/health").status_code == 200
+        # Panel & API require auth when PANEL_PASSWORD is set
+        assert client.get("/").status_code == 401
+        assert client.get("/api/pieces").status_code == 401
+
+        token = base64.b64encode(b"fran:segredo123").decode("ascii")
+        ok_resp = client.get("/api/pieces", headers={"Authorization": f"Basic {token}"})
+        assert ok_resp.status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+        get_settings.cache_clear()
+

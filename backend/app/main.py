@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import base64
 import logging
+import secrets
 from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.config import REPO_ROOT, get_settings
@@ -63,6 +65,32 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def optional_basic_auth(request: Request, call_next):
+    """Protects the Web Panel and API when PANEL_PASSWORD is configured (recommended on a VPS)."""
+    s = get_settings()
+    if not s.panel_password or request.url.path in ("/api/health", "/api/delivery/tiktok/callback"):
+        return await call_next(request)
+
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Basic "):
+        try:
+            decoded = base64.b64decode(auth_header.split(" ", 1)[1]).decode("utf-8")
+            user, pwd = decoded.split(":", 1)
+            if secrets.compare_digest(user, s.panel_username) and secrets.compare_digest(
+                pwd, s.panel_password
+            ):
+                return await call_next(request)
+        except Exception:  # noqa: BLE001
+            pass
+
+    return Response(
+        status_code=401,
+        headers={"WWW-Authenticate": 'Basic realm="Fran TikTok Shop Studio"'},
+        content="Autenticação necessária.",
+    )
 
 app.include_router(drive.router)
 app.include_router(pieces.router)

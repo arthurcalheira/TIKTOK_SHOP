@@ -19,6 +19,8 @@ class Settings(BaseSettings):
 
     app_host: str = "0.0.0.0"
     app_port: int = 8000
+    panel_username: str = "admin"
+    panel_password: str = ""
     data_dir: str = str(REPO_ROOT / "data")
     playbook_rules_path: str = str(REPO_ROOT / "config" / "playbook_rules.yaml")
     timezone: str = "America/Sao_Paulo"
