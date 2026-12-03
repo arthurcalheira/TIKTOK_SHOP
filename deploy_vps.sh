@@ -23,22 +23,28 @@ fi
 
 echo "[1/6] Instalando pacotes do sistema (python3, venv, ffmpeg, fontes Lato, curl)..."
 $SUDO apt-get update -qq
-$SUDO apt-get install -y -qq curl ca-certificates gnupg python3 python3-venv python3-pip ffmpeg fontconfig fonts-lato fonts-dejavu-core fonts-liberation
+$SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates gnupg python3 python3-venv python3-pip ffmpeg fontconfig fonts-lato fonts-dejavu-core fonts-liberation
 $SUDO fc-cache -f >/dev/null 2>&1 || true
 
 echo "[2/6] Instalando Node.js 20+ e CreatOK CLI oficial (@creatok/cli)..."
 NEED_NODE=1
-if command -v node >/dev/null 2>&1; then
+if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
   NODE_MAJOR="$(node -v | sed 's/^v//' | cut -d. -f1)"
   if [ "${NODE_MAJOR:-0}" -ge 18 ]; then
     NEED_NODE=0
   fi
 fi
 if [ "$NEED_NODE" -eq 1 ]; then
-  curl -fsSL https://deb.nodesource.com/setup_20.x | $SUDO -E bash - >/dev/null 2>&1
-  $SUDO apt-get install -y -qq nodejs
+  if [ -n "$SUDO" ]; then
+    curl -fsSL https://deb.nodesource.com/setup_20.x | $SUDO -E bash -
+  else
+    curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+  fi
+  $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs
 fi
-$SUDO npm install -g @creatok/cli@latest >/dev/null 2>&1 || npm install -g @creatok/cli@latest
+echo "  -> Node $(node -v) / npm $(npm -v) pronto. Instalando @creatok/cli..."
+$SUDO npm install -g @creatok/cli@latest --no-audit --no-fund
+echo "  -> CreatOK CLI instalado em: $(command -v creatok)"
 
 echo "[3/6] Preparando ambiente virtual .venv e dependencias Python..."
 cd "$ROOT_DIR"
