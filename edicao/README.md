@@ -17,3 +17,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - O `renderizar_reel.py` do `analise-conteudos` já trata `SETA|` (29/11) e tem `seta_carrinho.py`: não precisa mais copiar daqui.
 - `vestido_concha/` (29/11): vestido estampa de concha no provador, direto na máxima. Peça clara (`SOMBRA=1.6`); seta na alça e no fim.
 - `seta_por_cima.py` (30/11): põe a seta num vídeo **já editado** (ex.: baixado do Instagram), sem refazer cor e legenda, e tira a marca d'água com `delogo`. Sandálias: corte antes do "Comenta QUERO", marca d'água do Instagram tirada (canto superior direito até 9,1 s e lado esquerdo de 9,1 a 18 s, no arquivo 720p), `SETA_PONTA_Y=1440` para não cobrir a legenda já gravada.
+- `renner_wide_leg/` (03/12): wide leg Renner, vestida em casa. Vídeo de calça (textos na blusa, sem zoom); 3 setas (veste bem, preço, CTA falado).
