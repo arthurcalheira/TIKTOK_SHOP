@@ -9,6 +9,13 @@ from app.database import SessionLocal, init_db
 from app.models import Piece, ScheduleSlot, VideoVariation
 from app.schemas import EditPlanBundle
 from app.services.analytics import compute_analytics_summary, write_analytics_summary
+from app.services.delivery.creatok_publisher import (
+    auto_match_piece_product,
+    creatok_status,
+    get_trending_and_searchable_music,
+    publish_variation_via_creatok,
+    sync_and_list_products,
+)
 from app.services.delivery.exporter import export_variation_package
 from app.services.delivery.telegram_bot import send_telegram_text, send_variation_to_telegram
 from app.services.delivery.tiktok_drafts import upload_variation_to_tiktok_drafts
@@ -87,10 +94,27 @@ def main(argv: list[str] | None = None) -> int:
     p_sch.add_argument("--reschedule", action="store_true")
 
     # deliver
-    p_del = sub.add_parser("deliver", help="Entrega vídeos prontos via Export EDITADOS / Telegram / TikTok Rascunhos")
-    p_del.add_argument("--channel", choices=["export", "telegram", "tiktok_draft", "all"], default="export")
+    p_del = sub.add_parser("deliver", help="Entrega/agenda vídeos via Export EDITADOS, Telegram, TikTok Rascunhos ou CreatOK Shop")
+    p_del.add_argument("--channel", choices=["export", "telegram", "tiktok_draft", "creatok", "all"], default="export")
     p_del.add_argument("--variation-id", type=int, default=None)
     p_del.add_argument("--upload-drive", action="store_true")
+    p_del.add_argument("--publish-now", action="store_true", help="No CreatOK, publica imediatamente em vez de agendar")
+    p_del.add_argument("--product-id", default=None, help="Override opcional de product_id do carrinho CreatOK")
+    p_del.add_argument("--product-title", default=None, help="Override opcional de product_title do carrinho CreatOK")
+
+    # creatok-status
+    sub.add_parser("creatok-status", help="Verifica instalação, login e contas TikTok Shop conectadas no CreatOK CLI")
+
+    # creatok-products
+    p_cp = sub.add_parser("creatok-products", help="Lista produtos publicáveis da vitrine TikTok Shop e faz auto-match com peças")
+    p_cp.add_argument("--refresh", action="store_true", help="Dispara sync da vitrine antes de listar")
+    p_cp.add_argument("--query", default=None, help="Filtro de busca por nome do produto")
+    p_cp.add_argument("--source", default=None, help="Fonte opcional (ex: showcase)")
+    p_cp.add_argument("--auto-match", action="store_true", help="Vincula automaticamente peças sem produto ao carrinho correspondente")
+
+    # creatok-music
+    p_cm = sub.add_parser("creatok-music", help="Lista músicas oficiais selecionáveis do TikTok Shop + Radar TokChart Brasil")
+    p_cm.add_argument("--query", default=None, help="Busca específica na biblioteca oficial do TikTok Shop (região BR)")
 
     # analytics-summary
     sub.add_parser("analytics-summary", help="Gera e imprime analytics_summary.json para o Feedback Loop")
@@ -248,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
                 q = q.filter(VideoVariation.status.in_(["ready", "approved", "scheduled"]))
             targets = q.all()
             results = []
+            errors = []
+            include_creatok_in_all = args.channel == "all" and bool(creatok_status(db).get("authenticated"))
             for var in targets:
                 slot = (
                     db.query(ScheduleSlot)
@@ -257,15 +283,81 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 item: dict = {"variation_id": var.id, "channels": {}}
                 if args.channel in ("export", "all"):
-                    item["channels"]["export"] = export_variation_package(
-                        db, var, slot=slot, upload_to_drive=bool(args.upload_drive)
-                    )
+                    try:
+                        item["channels"]["export"] = export_variation_package(
+                            db, var, slot=slot, upload_to_drive=bool(args.upload_drive)
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        errors.append({"variation_id": var.id, "channel": "export", "error": str(exc)})
                 if args.channel in ("telegram", "all"):
-                    item["channels"]["telegram"] = send_variation_to_telegram(db, var, slot=slot)
+                    try:
+                        item["channels"]["telegram"] = send_variation_to_telegram(db, var, slot=slot)
+                    except Exception as exc:  # noqa: BLE001
+                        errors.append({"variation_id": var.id, "channel": "telegram", "error": str(exc)})
                 if args.channel in ("tiktok_draft", "all"):
-                    item["channels"]["tiktok_draft"] = upload_variation_to_tiktok_drafts(db, var, slot=slot)
+                    try:
+                        item["channels"]["tiktok_draft"] = upload_variation_to_tiktok_drafts(db, var, slot=slot)
+                    except Exception as exc:  # noqa: BLE001
+                        errors.append({"variation_id": var.id, "channel": "tiktok_draft", "error": str(exc)})
+                if args.channel == "creatok" or include_creatok_in_all:
+                    if not args.variation_id and slot and slot.status in ("scheduled_creatok", "posted"):
+                        item["channels"]["creatok"] = {"skipped": True, "reason": f"slot já {slot.status}"}
+                    else:
+                        try:
+                            item["channels"]["creatok"] = publish_variation_via_creatok(
+                                db,
+                                var,
+                                slot=slot,
+                                product_id=args.product_id,
+                                product_title=args.product_title,
+                                publish_now=bool(args.publish_now),
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            errors.append({"variation_id": var.id, "channel": "creatok", "error": str(exc)})
                 results.append(item)
-            _print_json({"delivered": results})
+            _print_json({"delivered": results, "errors": errors})
+            return 0
+
+        if args.command == "creatok-status":
+            _print_json(creatok_status(db))
+            return 0
+
+        if args.command == "creatok-products":
+            res = sync_and_list_products(
+                db,
+                refresh=bool(args.refresh),
+                query=args.query,
+                source=args.source,
+            )
+            if args.auto_match:
+                matched_pieces = []
+                unmatched_pieces = []
+                for piece in db.query(Piece).order_by(Piece.name.asc()).all():
+                    if piece.creatok_product_id:
+                        continue
+                    match = auto_match_piece_product(piece.name, res["products"])
+                    if match:
+                        piece.creatok_product_id = match["product_id"]
+                        piece.creatok_product_title = match["product_title"]
+                        matched_pieces.append(
+                            {
+                                "piece_id": piece.id,
+                                "piece_name": piece.name,
+                                "product_id": match["product_id"],
+                                "product_title": match["product_title"],
+                            }
+                        )
+                    else:
+                        unmatched_pieces.append(piece.name)
+                if matched_pieces:
+                    db.commit()
+                res["matched_pieces"] = matched_pieces
+                res["unmatched_pieces"] = unmatched_pieces
+            _print_json(res)
+            return 0
+
+        if args.command == "creatok-music":
+            _print_json(get_trending_and_searchable_music(db, query=args.query))
             return 0
 
         if args.command == "analytics-summary":

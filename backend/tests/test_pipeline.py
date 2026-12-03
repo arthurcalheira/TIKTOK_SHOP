@@ -436,3 +436,214 @@ def test_unplanned_pieces_detection_for_automation(db_session):
     assert pending[0]["piece_name"] == "Peça Nova"
 
 
+def test_sqlite_auto_migration_adds_creatok_columns(tmp_path: Path):
+    """Ensures existing VPS SQLite databases upgrade cleanly with new CreatOK columns without losing rows."""
+    from sqlalchemy import inspect, text
+    from app.database import init_db
+
+    legacy_db = tmp_path / "legacy_vps.db"
+    eng = create_engine(f"sqlite:///{legacy_db}", connect_args={"check_same_thread": False})
+    with eng.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE pieces ("
+                "id INTEGER PRIMARY KEY, name VARCHAR(255) NOT NULL, slug VARCHAR(255) NOT NULL, "
+                "status VARCHAR(40) DEFAULT 'discovered')"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE TABLE schedule_slots ("
+                "id INTEGER PRIMARY KEY, variation_id INTEGER NOT NULL, scheduled_at DATETIME NOT NULL, "
+                "status VARCHAR(40) DEFAULT 'scheduled')"
+            )
+        )
+        conn.execute(text("INSERT INTO pieces (id, name, slug) VALUES (1, 'Kimono', 'kimono')"))
+
+    init_db(target_engine=eng)
+
+    insp = inspect(eng)
+    piece_cols = {c["name"] for c in insp.get_columns("pieces")}
+    slot_cols = {c["name"] for c in insp.get_columns("schedule_slots")}
+    assert "creatok_product_id" in piece_cols
+    assert "creatok_product_title" in piece_cols
+    assert "creatok_job_id" in slot_cols
+    assert "creatok_music_title" in slot_cols
+
+    with eng.connect() as conn:
+        row = conn.execute(text("SELECT name FROM pieces WHERE id = 1")).fetchone()
+        assert row is not None and row[0] == "Kimono"
+
+
+def test_creatok_auto_match_and_shop_envelope_voice_protection():
+    from datetime import timedelta
+    from app.services.delivery.creatok_publisher import (
+        auto_match_piece_product,
+        build_creatok_shop_envelope,
+    )
+
+    catalog = [
+        {"product_id": "17291001", "product_title": "Vestido Longo Midi Linho Preto Elegante"},
+        {"product_id": "17291002", "product_title": "Calça Aladim Feminina Fluida Pantalona Verão"},
+        {"product_id": "17291003", "product_title": "Kimono Estampado Branco e Azul Praia"},
+    ]
+    matched = auto_match_piece_product("Calça Aladim", catalog)
+    assert matched is not None
+    assert matched["product_id"] == "17291002"
+
+    matched2 = auto_match_piece_product("Kimono branco e azul", catalog)
+    assert matched2 is not None
+    assert matched2["product_id"] == "17291003"
+
+    no_match = auto_match_piece_product("Bota Couro Caramelo Inverno", catalog)
+    assert no_match is None
+
+    future_dt = datetime.now(timezone.utc) + timedelta(days=3)
+    sample_music = {"music_id": "7412345678", "title": "Aesthetic Fashion BR"}
+
+    # Visual muted video -> attaches official music + BRT schedule + is_ai_generated=False
+    env_visual = build_creatok_shop_envelope(
+        connection_uid="conn_fran_br",
+        idempotency_key="fran_v1_abc",
+        file_id="v_file_001",
+        file_kind="video_file",
+        product_id="17291002",
+        product_title="Calça Aladim Feminina Fluida",
+        caption="achadinho calça aladim #tiktokshopbrasil",
+        audio_mode="mute_for_trending",
+        scheduled_at_utc=future_dt,
+        selected_music=sample_music,
+    )
+    assert env_visual["kind"] == "tiktok_shop_video"
+    assert env_visual["timezone"] == "BRT"
+    assert env_visual["provider_options"]["is_ai_generated"] is False
+    assert env_visual["provider_options"]["selected_music"] == sample_music
+    assert "schedule" in env_visual and env_visual["schedule"]["at"] > 0
+
+    # Talking-head video -> MUST NEVER attach selected_music so Fran's voice stays intact
+    env_voice = build_creatok_shop_envelope(
+        connection_uid="conn_fran_br",
+        idempotency_key="fran_v2_def",
+        file_id="v_file_002",
+        file_kind="video_file",
+        product_id="17291002",
+        product_title="Calça Aladim Feminina Fluida",
+        caption="provador real falando da calça",
+        audio_mode="clean_voice",
+        scheduled_at_utc=None,
+        selected_music=sample_music,
+    )
+    assert "selected_music" not in env_voice["provider_options"]
+    assert "schedule" not in env_voice
+
+
+def test_creatok_publish_end_to_end_mocked(db_session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from datetime import timedelta
+    from app.services.delivery import creatok_publisher as cp
+
+    mp4_path = tmp_path / "calca_v2.mp4"
+    mp4_path.write_bytes(b"fake-mp4-data")
+
+    piece = Piece(name="Calça Aladim", slug="calca-aladim", drive_folder_id="f_ck")
+    db_session.add(piece)
+    db_session.flush()
+
+    var = VideoVariation(
+        piece_id=piece.id,
+        variation_code="V2_VISUAL",
+        title="Look Calça Aladim",
+        format_type="visual_tryon",
+        audio_mode="mute_for_trending",
+        caption="calça aladim linda no corpo",
+        hashtags_json=json.dumps(["#calcaaladim", "#tiktokshopbrasil"]),
+        segments_json="[]",
+        render_path=str(mp4_path),
+        status="scheduled",
+    )
+    db_session.add(var)
+    db_session.flush()
+
+    slot = ScheduleSlot(
+        variation_id=var.id,
+        scheduled_at=datetime.now(timezone.utc) + timedelta(days=2),
+        slot_label="Noite",
+        status="scheduled",
+    )
+    db_session.add(slot)
+    db_session.commit()
+
+    captured_envelope: dict = {}
+
+    def fake_run_creatok(args: list[str], timeout_sec: int = 180) -> dict:
+        cmd_key = " ".join(args[:3])
+        if cmd_key == "auth status":
+            return {"ok": True, "data": {"authenticated": True, "credential_kind": "oauth"}}
+        if cmd_key == "publish connection list":
+            return {"ok": True, "data": {"connections": [{"uid": "conn_fran_br", "platform": "tiktok_shop", "region": "BR"}]}}
+        if cmd_key == "publish product list":
+            return {
+                "ok": True,
+                "data": {
+                    "products": [
+                        {"product_id": "17291002", "product_title": "Calça Aladim Feminina Fluida"}
+                    ]
+                },
+            }
+        if cmd_key == "publish music trending":
+            return {
+                "ok": True,
+                "data": {"items": [{"music_id": "m_99", "title": "Aesthetic Fashion BR"}]},
+            }
+        if cmd_key == "assets create --type":
+            return {"ok": True, "data": {"asset": {"asset_id": "ast_123"}}}
+        if cmd_key == "publish video prepare":
+            return {"ok": True, "data": {"file_id": "vid_file_777", "file_kind": "video_file"}}
+        if cmd_key == "publish job submit":
+            file_idx = args.index("--file") + 1
+            captured_envelope.update(json.loads(Path(args[file_idx]).read_text(encoding="utf-8")))
+            return {"ok": True, "data": {"job": {"job_id": "job_fran_999"}}}
+        raise AssertionError(f"Unexpected creatok CLI args: {args}")
+
+    monkeypatch.setattr(cp, "_find_creatok_bin", lambda: "/usr/local/bin/creatok")
+    monkeypatch.setattr(cp, "_run_creatok", fake_run_creatok)
+    monkeypatch.setattr(cp, "fetch_tokchart_brazil", lambda limit=12: [{"title": "Hit Viral BR", "source": "tokchart_br"}])
+
+    res = cp.publish_variation_via_creatok(db_session, var, slot=slot)
+    assert res["job_id"] == "job_fran_999"
+    assert res["product_id"] == "17291002"
+    assert res["music_title"] == "Aesthetic Fashion BR"
+    assert res["scheduled"] is True
+
+    # Verify DB persistence & strict envelope contract
+    db_session.refresh(piece)
+    db_session.refresh(slot)
+    db_session.refresh(var)
+    assert piece.creatok_product_id == "17291002"
+    assert slot.creatok_job_id == "job_fran_999"
+    assert slot.creatok_music_title == "Aesthetic Fashion BR"
+    assert slot.status == "scheduled_creatok"
+    assert var.status == "delivered"
+    assert captured_envelope["timezone"] == "BRT"
+    assert captured_envelope["provider_options"]["is_ai_generated"] is False
+    assert captured_envelope["provider_options"]["selected_music"]["music_id"] == "m_99"
+    assert "schedule" in captured_envelope
+
+    # Verify FastAPI CreatOK endpoints
+    def override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        client = TestClient(app)
+        st = client.get("/api/delivery/status").json()
+        assert st["creatok"]["authenticated"] is True
+        assert st["creatok"]["connection_uid"] == "conn_fran_br"
+
+        mus = client.get("/api/delivery/creatok/music").json()
+        assert len(mus["official_selectable_music"]) == 1
+        assert mus["tokchart_brazil_radar"][0]["title"] == "Hit Viral BR"
+    finally:
+        app.dependency_overrides.clear()
+
+
+

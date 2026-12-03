@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     tiktok_redirect_uri: str = "http://localhost:8000/api/delivery/tiktok/callback"
     tiktok_tokens_file: str = str(REPO_ROOT / "data" / "tiktok_tokens.json")
 
+    # CreatOK Official CLI (TikTok Shop Auto-Publish com Carrinho Laranja + Música + Agendamento 30d)
+    creatok_connection_uid: str = ""
+    creatok_auto_music_visuals: bool = True
+
     def resolve_path(self, raw: str) -> Path:
         p = Path(raw)
         if not p.is_absolute():

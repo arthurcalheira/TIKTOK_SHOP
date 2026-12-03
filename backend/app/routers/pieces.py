@@ -52,6 +52,8 @@ def _serialize_piece(p: Piece) -> dict:
         "drive_url": p.drive_url,
         "product_url": p.product_url,
         "product_hint": p.product_hint or p.name,
+        "creatok_product_id": p.creatok_product_id,
+        "creatok_product_title": p.creatok_product_title,
         "notes": p.notes,
         "status": p.status,
         "asset_count": len(assets),
@@ -86,6 +88,10 @@ def update_piece(piece_id: int, body: PieceUpdateRequest, db: Session = Depends(
         piece.product_url = body.product_url.strip() or None
     if body.product_hint is not None:
         piece.product_hint = body.product_hint.strip() or piece.name
+    if body.creatok_product_id is not None:
+        piece.creatok_product_id = body.creatok_product_id.strip() or None
+    if body.creatok_product_title is not None:
+        piece.creatok_product_title = body.creatok_product_title.strip() or None
     if body.notes is not None:
         piece.notes = body.notes
     db.commit()

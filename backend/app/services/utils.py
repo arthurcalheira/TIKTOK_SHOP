@@ -61,6 +61,8 @@ def get_all_runtime_settings(db: Session) -> dict[str, str]:
         "tiktok_client_key",
         "tiktok_client_secret",
         "tiktok_redirect_uri",
+        "creatok_connection_uid",
+        "creatok_auto_music_visuals",
     ]
     result: dict[str, str] = {}
     for k in keys:
@@ -89,6 +91,8 @@ def write_manifest(db: Session, output_path: Path | None = None) -> Path:
             "drive_folder_id": piece.drive_folder_id,
             "product_url": piece.product_url,
             "product_hint": piece.product_hint or piece.name,
+            "creatok_product_id": piece.creatok_product_id,
+            "creatok_product_title": piece.creatok_product_title,
             "notes": piece.notes,
             "asset_count": len(piece.assets),
             "assets": [],

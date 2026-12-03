@@ -57,6 +57,10 @@ def _serialize_slot(slot: ScheduleSlot, db: Session) -> dict:
         "status": slot.status,
         "telegram_notified_at": slot.telegram_notified_at.isoformat() if slot.telegram_notified_at else None,
         "tiktok_publish_id": slot.tiktok_publish_id,
+        "creatok_job_id": slot.creatok_job_id,
+        "creatok_music_title": slot.creatok_music_title,
+        "creatok_product_id": piece.creatok_product_id if piece else None,
+        "creatok_product_title": piece.creatok_product_title if piece else None,
         "exported_path": slot.exported_path,
     }
 

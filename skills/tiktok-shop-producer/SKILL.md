@@ -20,9 +20,11 @@ Quando esta skill for acionada por uma **Automation agendada** (ou quando o usu�
    PYTHONPATH=backend .venv/bin/python -m app.cli pending --sync
    ```
 2. Se `pending_count == 0`, encerre imediatamente respondendo que não há peças novas pendentes (não renderize nem duplique nada).
-3. Se `pending_count > 0`, siga os Passos 2, 3 e 4 abaixo **apenas para as peças listadas em `pending_pieces`**, e ao finalizar envie um resumo automático no Telegram do usuário:
+3. Se `pending_count > 0`, siga os Passos 2, 3, 4 e 5 abaixo **apenas para as peças listadas em `pending_pieces`**.
+4. No Passo 5, verifique `creatok-status`: se o CreatOK estiver autenticado, rode `creatok-products --refresh --auto-match` e agende automaticamente no TikTok Shop Brasil (com carrinho laranja + música oficial nos vídeos visuais + fuso BRT) com `deliver --channel creatok`.
+5. Ao finalizar, envie um resumo automático no Telegram do usuário:
    ```bash
-   PYTHONPATH=backend .venv/bin/python -m app.cli notify-telegram --message "🎬 Lote automático do Gemini Neon concluído! X novos vídeos renderizados e agendados no calendário. Confira no painel!"
+   PYTHONPATH=backend .venv/bin/python -m app.cli notify-telegram --message "🎬 Lote automático do Gemini Neon concluído! X novos vídeos renderizados, Y agendados no TikTok Shop com carrinho via CreatOK. Confira no painel!"
    ```
 
 ## Fluxo Completo (Passo a Passo)
@@ -41,7 +43,7 @@ Ao final, o comando imprime os caminhos de:
 - `data/work/storyboards/<asset_id>.jpg` — grades visuais com **timestamp exato impresso em cada quadro** para você assistir cada vídeo sem precisar de API paga.
 - `data/work/analytics_summary.json` — resumo atualizado do **Feedback Loop** (quais formatos, hooks, durações e horários mais deram views, retenção e vendas na conta da Fran até hoje).
 
-### Passo 2 — Leitura Obrigatória de Contexto & Pesquisa de Sons em Alta
+### Passo 2 — Leitura Obrigatória de Contexto & Radar de Músicas Virais BR
 Antes de escrever o plano de edição:
 1. Leia `docs/PLAYBOOK_TIKTOK_SHOP_MODA_BR.md` e `config/playbook_rules.yaml`.
 2. Leia `data/work/manifest.json` e `data/work/analytics_summary.json`.
@@ -49,7 +51,11 @@ Antes de escrever o plano de edição:
    - Qual roupa está sendo mostrada (cor, modelagem, tecido, detalhes marcantes);
    - Quais timestamps têm movimento bonito/caimento vs. momentos mortos (arrumando celular, entrando no quadro, pausa);
    - Em pastas grandes com muitos arquivos (ex: `Silva Braz`), **agrupe visualmente os clipes que pertencem ao mesmo look/peça** antes de montar variações!
-4. Faça uma **busca rápida na web** pelas músicas/áudios em alta da semana para moda/provador/looks no TikTok Brasil para sugerir 2–3 opções reais e atuais em cada variação visual.
+4. Consulte o **Radar de Músicas Virais BR + Biblioteca Oficial do TikTok Shop**:
+   ```bash
+   PYTHONPATH=backend .venv/bin/python -m app.cli creatok-music
+   ```
+   Use as músicas em alta retornadas (e, se quiser, uma busca rápida na web) para preencher `suggested_sounds` nas variações visuais.
 
 ### Passo 3 — Direção Criativa: Escrever `edit_plan.json`
 Gere um arquivo JSON (ex: `data/work/edit_plan.json`) obedecendo rigorosamente o schema `EditPlanBundle` (`backend/app/schemas.py`):
@@ -110,16 +116,30 @@ Gere um arquivo JSON (ex: `data/work/edit_plan.json`) obedecendo rigorosamente o
 - **Hook em 0.0s:** sempre cortar lixo inicial (ajuste de celular, silêncio, "oi gente").
 - **Estética Moda Fashion / Achadinho Chic:** frases limpas, naturais, em português fluente do Brasil, sem exageros nem promessas proibidas pelo TikTok Shop.
 - **Safe Zones:** hooks curtos (máx. 8–9 palavras) para caber em 2 linhas acima da zona de botões e do carrinho laranja.
+- **Proteção da Voz da Fran:** vídeos `clean_voice` (falados) NUNCA recebem música da biblioteca CreatOK por cima da fala; apenas vídeos `mute_for_trending` (visuais) recebem `selected_music` automática.
 - **Feedback Loop:** sempre priorize os padrões que apareceram como vencedores em `analytics_summary.json`!
 
-### Passo 4 — Validar, Renderizar & Agendar
+### Passo 4 — Validar, Renderizar & Agendar na Grade Interna
 Importe o plano, renderize os MP4s finais com FFmpeg + `.ASS` (HDR→SDR, jump cuts, legendas palavra-por-palavra, safe zones) e gere o calendário inteligente (4–6 vídeos/dia, intervalo mínimo de 36h entre variações da mesma peça):
 
 ```bash
-python3 -m app.cli apply-plan --plan data/work/edit_plan.json --render --schedule --posts-per-day 5
+PYTHONPATH=backend .venv/bin/python -m app.cli apply-plan --plan data/work/edit_plan.json --render --schedule --posts-per-day 5
 ```
 
-### Passo 5 — Revisão & Entrega
-1. Informe ao usuário o resumo das variações criadas, os horários programados e os links/caminhos para revisão no **Painel Web** (`http://localhost:8000`).
-2. Quando o usuário aprovar (pelo Painel Web ou pelo chat), os vídeos podem ser enviados em lote via:
-   - `python3 -m app.cli deliver --channel all` (TikTok Rascunhos API / Bot Telegram / Pasta `EDITADOS`).
+### Passo 5 — Publicação / Agendamento Automático no TikTok Shop (CreatOK) & Notificação
+1. Verifique se o **CreatOK CLI oficial** está autenticado na VPS:
+   ```bash
+   PYTHONPATH=backend .venv/bin/python -m app.cli creatok-status
+   ```
+2. Se `authenticated == true`:
+   - Sincronize a vitrine da Fran e vincule automaticamente as peças aos produtos do carrinho:
+     ```bash
+     PYTHONPATH=backend .venv/bin/python -m app.cli creatok-products --refresh --auto-match
+     ```
+   - Envie e agende os vídeos renderizados no **TikTok Shop Brasil** (com carrinho laranja, `is_ai_generated: false`, música oficial apenas nos vídeos visuais e fuso `BRT` até 30 dias à frente):
+     ```bash
+     PYTHONPATH=backend .venv/bin/python -m app.cli deliver --channel creatok
+     ```
+   - Se alguma peça ficar em `unmatched_pieces` ou retornar erro de carrinho não vinculado, informe exatamente o nome dessa peça no resumo do Telegram para o usuário clicar 1 vez em **Vincular Carrinho** no Painel Web.
+3. Também é possível exportar backup em `data/EDITADOS` ou enviar ao Telegram via `deliver --channel export` / `deliver --channel telegram`.
+4. Finalize avisando no Telegram com `notify-telegram` (e responda no chat com o resumo das peças, vídeos agendados e eventuais peças pendentes de vínculo de carrinho).

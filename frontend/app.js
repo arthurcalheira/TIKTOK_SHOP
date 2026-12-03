@@ -31,6 +31,7 @@ const STATUS_META = {
   ready: { label: "Pronto p/ Revisão", cls: "tag-accent" },
   approved: { label: "Aprovado", cls: "tag-sage" },
   scheduled: { label: "Agendado", cls: "tag-sage" },
+  scheduled_creatok: { label: "Agendado TikTok Shop", cls: "tag-sage" },
   delivered: { label: "Entregue", cls: "tag-sage" },
   posted: { label: "Postado", cls: "tag-sage" },
   notified: { label: "Telegram Enviado", cls: "tag-sage" },
@@ -130,6 +131,7 @@ async function loadDeliveryStatus() {
     const dot = document.querySelector(`#${id} .dot`);
     if (dot) dot.classList.toggle("on", Boolean(on));
   };
+  setDot("dot-creatok", st.creatok && st.creatok.authenticated && st.creatok.connection_uid);
   setDot("dot-export", true);
   setDot("dot-telegram", st.telegram_configured);
   setDot("dot-tiktok", st.tiktok && st.tiktok.connected);
@@ -241,12 +243,17 @@ function renderPieces() {
         })
         .join("");
 
+      const creatokBadge = p.creatok_product_id
+        ? `<div class="asset-badges" style="margin-top:6px"><span class="tag tag-sage" title="ID: ${esc(p.creatok_product_id)}">Carrinho CreatOK: ${esc((p.creatok_product_title || p.creatok_product_id).slice(0, 42))}</span></div>`
+        : `<div class="asset-badges" style="margin-top:6px"><span class="tag tag-amber">Carrinho CreatOK: não vinculado</span></div>`;
+
       return `
         <article class="piece-card">
           <div class="piece-head">
             <div>
               <h3 class="piece-title">${esc(p.name)}</h3>
               <div class="piece-meta">${p.video_count} vídeo(s) · ${p.prepared_count}/${p.asset_count} preparados · ${p.variation_count} variação(ões)</div>
+              ${creatokBadge}
             </div>
             ${tagHtml(p.status)}
           </div>
@@ -254,7 +261,8 @@ function renderPieces() {
           <div class="piece-actions">
             <button class="btn btn-secondary btn-sm" onclick="preparePiece(${p.id}, this)">Baixar &amp; Preparar</button>
             <button class="btn btn-secondary btn-sm" onclick="autoPlanPiece(${p.id}, this)">Gerar 3 Variações</button>
-            <button class="btn btn-ghost btn-sm" onclick="editPieceHint(${p.id})">Link Carrinho</button>
+            <button class="btn btn-secondary btn-sm" onclick="openCreatokProductModal(${p.id})">Vincular Carrinho</button>
+            <button class="btn btn-ghost btn-sm" onclick="editPieceHint(${p.id})">Notas</button>
           </div>
         </article>`;
     })
@@ -348,7 +356,13 @@ function renderSchedule() {
       const rowsHtml = day.slots
         .map((s) => {
           const fmt = FORMAT_LABELS[s.format_type] || s.format_type;
-          const soundHint = (s.suggested_sounds || [])[0] || "Áudio em alta no TikTok Brasil";
+          const cartLabel = s.creatok_product_title || s.product_search_hint;
+          const soundHint = s.creatok_music_title
+            ? `Música Shop: ${s.creatok_music_title}`
+            : (s.suggested_sounds || [])[0] || "Áudio em alta no TikTok Brasil";
+          const jobTag = s.creatok_job_id
+            ? `<span class="tag tag-sage" title="CreatOK Job ${esc(s.creatok_job_id)}">CreatOK OK</span>`
+            : "";
           return `
             <div class="slot-row">
               <div>
@@ -359,16 +373,17 @@ function renderSchedule() {
                 <div class="slot-info-title">
                   ${esc(s.piece_name)} · <span class="var-code">${esc(s.variation_code)}</span>
                   ${tagHtml(s.status)}
+                  ${jobTag}
                 </div>
                 <div class="slot-info-meta">
-                  ${esc(fmt)} · Carrinho: <strong>${esc(s.product_search_hint)}</strong> · Som: ${esc(soundHint)}
+                  ${esc(fmt)} · Carrinho: <strong>${esc(cartLabel)}</strong> · ${esc(soundHint)}
                 </div>
               </div>
               <div class="slot-actions">
+                <button class="btn btn-primary btn-sm" onclick="deliverSlot(${s.id}, 'creatok', this)">TikTok Shop (CreatOK)</button>
                 <button class="btn btn-secondary btn-sm" onclick="copyText(${JSON.stringify(s.full_caption)})">Copiar Legenda</button>
                 <button class="btn btn-secondary btn-sm" onclick="viewPostingSheet(${s.variation_id})">Ficha 20s</button>
                 <button class="btn btn-secondary btn-sm" onclick="deliverSlot(${s.id}, 'telegram', this)">Telegram</button>
-                <button class="btn btn-secondary btn-sm" onclick="deliverSlot(${s.id}, 'tiktok_draft', this)">Rascunho TikTok</button>
                 <button class="btn btn-ghost btn-sm" onclick="markSlotPosted(${s.id})">Marcar Postado</button>
               </div>
             </div>`;
@@ -531,6 +546,143 @@ window.editPieceHint = async function (pieceId) {
   }
 };
 
+window.openCreatokProductModal = async function (pieceId, refresh = false, query = "") {
+  const piece = state.pieces.find((p) => p.id === pieceId);
+  const titleEl = document.getElementById("modal-preview-title");
+  const bodyEl = document.getElementById("modal-preview-body");
+  titleEl.textContent = `Vincular Carrinho CreatOK · ${piece ? piece.name : "Peça"}`;
+  bodyEl.innerHTML = `<p class="muted">Carregando vitrine do TikTok Shop via CreatOK...</p>`;
+  openModal("modal-preview");
+
+  try {
+    const params = new URLSearchParams();
+    if (refresh) params.set("refresh", "true");
+    if (query) params.set("query", query);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const res = await api(`/api/delivery/creatok/products${qs}`);
+    const products = res.products || [];
+    state.creatokProducts = products;
+
+    const listHtml = products.length
+      ? products
+          .map(
+            (prod, idx) => `
+          <div class="asset-row">
+            <div style="min-width:0; flex:1">
+              <strong style="display:block; font-size:13px">${esc(prod.product_title)}</strong>
+              <span class="var-code">ID: ${esc(prod.product_id)}${prod.price ? ` · ${esc(prod.price)}` : ""}</span>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="linkPieceToCreatokProduct(${pieceId}, ${idx})">Vincular</button>
+          </div>`
+          )
+          .join("")
+      : `<p class="muted">Nenhum produto encontrado na vitrine. Clique em "Sincronizar Vitrine" ou adicione produtos à vitrine da Fran no TikTok Shop.</p>`;
+
+    bodyEl.innerHTML = `
+      <div class="toolbar" style="margin-bottom:12px">
+        <div class="toolbar-filters" style="flex:1">
+          <input type="text" id="creatok-prod-search" value="${esc(query)}" placeholder="Buscar produto na vitrine..." style="min-width:220px" />
+          <button class="btn btn-secondary btn-sm" onclick="openCreatokProductModal(${pieceId}, false, document.getElementById('creatok-prod-search').value.trim())">Buscar</button>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="openCreatokProductModal(${pieceId}, true, document.getElementById('creatok-prod-search').value.trim())">Sincronizar Vitrine</button>
+      </div>
+      <div class="asset-list" style="max-height:420px">${listHtml}</div>
+    `;
+  } catch (err) {
+    bodyEl.innerHTML = `
+      <p class="tag tag-danger">${esc(err.message)}</p>
+      <p class="muted" style="margin-top:10px">Verifique se o <code>@creatok/cli</code> está autenticado na VPS (<code>creatok auth login --no-browser</code>).</p>
+    `;
+  }
+};
+
+window.linkPieceToCreatokProduct = async function (pieceId, productIndex) {
+  const prod = (state.creatokProducts || [])[productIndex];
+  if (!prod) return;
+  try {
+    await api(`/api/pieces/${pieceId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        creatok_product_id: prod.product_id,
+        creatok_product_title: prod.product_title,
+        product_hint: prod.product_title,
+      }),
+    });
+    toast(`Carrinho vinculado: ${prod.product_title}`);
+    closeModal("modal-preview");
+    await Promise.all([loadPieces(), loadSchedule()]);
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+
+window.openMusicRadar = async function (query = "") {
+  const titleEl = document.getElementById("modal-preview-title");
+  const bodyEl = document.getElementById("modal-preview-body");
+  titleEl.textContent = "Radar de Músicas Virais BR · TikTok Shop";
+  bodyEl.innerHTML = `<p class="muted">Consultando biblioteca oficial do TikTok Shop (CreatOK) e ranking TokChart Brasil...</p>`;
+  openModal("modal-preview");
+
+  try {
+    const qs = query ? `?query=${encodeURIComponent(query)}` : "";
+    const res = await api(`/api/delivery/creatok/music${qs}`);
+    const official = res.official_selectable_music || [];
+    const radar = res.tokchart_brazil_radar || [];
+    state.radarTracks = radar;
+
+    const officialHtml = official.length
+      ? official
+          .map((m) => {
+            const title = m.title || m.name || m.music_name || "Faixa TikTok Shop";
+            const author = m.author || m.artist || m.singer || "";
+            const mid = m.music_id || m.id || "";
+            return `
+              <div class="asset-row">
+                <div style="min-width:0; flex:1">
+                  <strong>${esc(title)}</strong>
+                  ${author ? `<span class="muted" style="margin:0 0 0 6px">· ${esc(author)}</span>` : ""}
+                  ${mid ? `<div class="var-code">ID: ${esc(mid)}</div>` : ""}
+                </div>
+                <span class="tag tag-sage">Oficial Shop</span>
+              </div>`;
+          })
+          .join("")
+      : `<p class="muted">${res.creatok_error ? esc(res.creatok_error) : "Nenhuma música oficial retornada para esta busca."}</p>`;
+
+    const radarHtml = radar.length
+      ? radar
+          .map(
+            (t, idx) => `
+          <div class="asset-row">
+            <span><strong>#${idx + 1}</strong> ${esc(t.title)}</span>
+            <button class="btn btn-secondary btn-sm" onclick="openMusicRadar(state.radarTracks[${idx}].title)">Buscar na Biblioteca Shop</button>
+          </div>`
+          )
+          .join("")
+      : `<p class="muted">Radar TokChart Brasil temporariamente indisponível.</p>`;
+
+    bodyEl.innerHTML = `
+      <p class="muted">
+        Vídeos <strong>visuais (mudos)</strong> recebem música oficial automaticamente pelo CreatOK. Vídeos <strong>falados</strong> mantêm a voz da Fran protegida (sem música por cima).
+      </p>
+      <div class="toolbar" style="margin-bottom:14px">
+        <div class="toolbar-filters" style="flex:1">
+          <input type="text" id="music-radar-search" value="${esc(query)}" placeholder="Buscar música comercial na biblioteca oficial BR..." style="min-width:260px" />
+          <button class="btn btn-primary btn-sm" onclick="openMusicRadar(document.getElementById('music-radar-search').value.trim())">Buscar no TikTok Shop</button>
+          ${query ? `<button class="btn btn-ghost btn-sm" onclick="openMusicRadar('')">Ver em Alta</button>` : ""}
+        </div>
+      </div>
+      <h3 class="subsection-title" style="margin-top:6px">Biblioteca Oficial Selecionável (CreatOK TikTok Shop BR)</h3>
+      <div class="asset-list" style="max-height:220px; margin-bottom:16px">${officialHtml}</div>
+      <h3 class="subsection-title">Radar Viral TokChart Brasil (Hoje)</h3>
+      <div class="asset-list" style="max-height:220px">${radarHtml}</div>
+    `;
+  } catch (err) {
+    bodyEl.innerHTML = `<p class="tag tag-danger">${esc(err.message)}</p>`;
+  }
+};
+
 window.toggleVarSelect = function (varId, checked) {
   if (checked) state.selectedVariations.add(varId);
   else state.selectedVariations.delete(varId);
@@ -577,7 +729,11 @@ window.openEditVar = function (varId) {
 };
 
 window.deliverSlot = async function (slotId, channel, btn) {
-  if (btn) btn.disabled = true;
+  const prevText = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    if (channel === "creatok") btn.textContent = "Agendando...";
+  }
   try {
     const res = await api("/api/delivery/send", {
       method: "POST",
@@ -587,13 +743,20 @@ window.deliverSlot = async function (slotId, channel, btn) {
     if (res.errors && res.errors.length) {
       toast(res.errors[0].error, true);
     } else {
-      toast(`Entrega concluída via ${channel}!`);
-      await loadSchedule();
+      const msg =
+        channel === "creatok"
+          ? "Vídeo agendado no TikTok Shop (com carrinho) via CreatOK!"
+          : `Entrega concluída via ${channel}!`;
+      toast(msg);
+      await Promise.all([loadSchedule(), loadVariations()]);
     }
   } catch (err) {
     toast(err.message, true);
   } finally {
-    if (btn) btn.disabled = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prevText;
+    }
   }
 };
 
@@ -834,6 +997,56 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
+  // Sync CreatOK Showcase & Auto-match Pieces
+  document.getElementById("btn-creatok-automatch").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "Sincronizando vitrine...";
+    try {
+      const res = await api("/api/delivery/creatok/products?refresh=true&auto_match=true");
+      const matched = (res.matched_pieces || []).length;
+      toast(`Vitrine sincronizada (${res.count} produtos) · ${matched} peça(s) vinculadas automaticamente!`);
+      await Promise.all([loadPieces(), loadSchedule(), loadDeliveryStatus()]);
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Sincronizar Vitrine (CreatOK)";
+    }
+  });
+
+  // Viral Music Radar BR
+  document.getElementById("btn-open-music-radar").addEventListener("click", () => {
+    window.openMusicRadar("");
+  });
+
+  // Bulk schedule all pending slots to TikTok Shop via CreatOK
+  document.getElementById("btn-deliver-creatok-all").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "Agendando no TikTok Shop...";
+    try {
+      const res = await api("/api/delivery/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channel: "creatok" }),
+      });
+      const okCount = (res.delivered || []).filter((d) => d.channels && d.channels.creatok).length;
+      const errCount = (res.errors || []).length;
+      if (errCount && !okCount) {
+        toast(res.errors[0].error, true);
+      } else {
+        toast(`CreatOK TikTok Shop: ${okCount} vídeo(s) agendado(s)${errCount ? ` · ${errCount} erro(s)` : ""}!`, errCount > 0 && okCount === 0);
+      }
+      await Promise.all([loadSchedule(), loadVariations()]);
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Agendar Tudo no TikTok Shop";
+    }
+  });
+
   // Export all EDITADOS
   document.getElementById("btn-deliver-export-all").addEventListener("click", async () => {
     try {
@@ -921,6 +1134,33 @@ document.addEventListener("DOMContentLoaded", async () => {
       const key = btn.dataset.doc;
       document.getElementById("doc-viewer-content").textContent = state.docs[key] || "";
     });
+  });
+
+  document.getElementById("btn-detect-creatok").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const st = await api("/api/delivery/creatok/status");
+      if (!st.cli_installed) {
+        toast("CreatOK CLI ainda não instalado na VPS.", true);
+      } else if (!st.authenticated) {
+        toast("CreatOK instalado, mas falta rodar: creatok auth login --no-browser na VPS.", true);
+      } else if (st.connection_uid) {
+        const form = document.getElementById("form-settings");
+        if (form && form.elements.creatok_connection_uid) {
+          form.elements.creatok_connection_uid.value = st.connection_uid;
+        }
+        const acc = (st.connections || [])[0];
+        toast(`Conta CreatOK detectada: ${acc ? acc.name : st.connection_uid} (${st.connections.length} conta(s))!`);
+      } else {
+        toast("CreatOK autenticado, mas nenhuma conta TikTok Shop conectada no painel web.", true);
+      }
+      await loadDeliveryStatus();
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   document.getElementById("btn-copy-fran-guide").addEventListener("click", () => {

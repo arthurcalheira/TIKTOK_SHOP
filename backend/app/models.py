@@ -32,6 +32,8 @@ class Piece(Base):
     drive_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     product_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     product_hint: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    creatok_product_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    creatok_product_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(40), default="discovered")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -142,6 +144,8 @@ class ScheduleSlot(Base):
     status: Mapped[str] = mapped_column(String(40), default="scheduled", index=True)
     telegram_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     tiktok_publish_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    creatok_job_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    creatok_music_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     exported_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

@@ -72,6 +72,8 @@ class DriveSyncRequest(BaseModel):
 class PieceUpdateRequest(BaseModel):
     product_url: str | None = None
     product_hint: str | None = None
+    creatok_product_id: str | None = None
+    creatok_product_title: str | None = None
     notes: str | None = None
 
 
@@ -114,10 +116,14 @@ class SlotRescheduleRequest(BaseModel):
 
 
 class DeliverRequest(BaseModel):
-    channel: Literal["export", "telegram", "tiktok_draft", "all"] = "export"
+    channel: Literal["export", "telegram", "tiktok_draft", "creatok", "all"] = "export"
     variation_ids: list[int] | None = None
     slot_ids: list[int] | None = None
     upload_to_drive: bool = False
+    product_id: str | None = None
+    product_title: str | None = None
+    selected_music: dict | None = None
+    publish_now: bool = False
 
 
 class MetricCreateRequest(BaseModel):

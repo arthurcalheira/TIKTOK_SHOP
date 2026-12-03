@@ -21,8 +21,9 @@ Pipeline completo de **automação criativa, edição de vídeo, calendário int
 5. **Painel Web de Revisão em Lote (`frontend/`):** preview vertical 9:16 com **botão de overlay das Safe Zones**, edição rápida de hook/legenda/hashtags/cortes, re-render em 1 clique e aprovação em lote.
 6. **Calendário Inteligente (4–6/dia) & Entrega Segura pro Celular:**
    - Distribui automaticamente nos horários de pico de moda no Brasil (`America/Sao_Paulo`), intercalando formatos e garantindo **mínimo 36h entre variações da mesma peça** (evita penalidade de conteúdo repetitivo).
-   - Entrega por **3 canais 100% seguros (zero ban/shadowban)**:
-     - **Bot do Telegram:** dispara 10 min antes do horário com o MP4 + mensagem separada só com a legenda pronta pra copiar em 1 toque + peça do carrinho + sugestão de música em alta.
+   - Entrega & Publicação por **4 canais 100% seguros (zero ban/shadowban)**:
+     - **CreatOK Official TikTok Shop Publisher (`@creatok/cli`):** publicação e agendamento automático (até 30 dias em `BRT`) com **carrinho laranja (vitrine da Fran)** e **música oficial do TikTok Shop** nos vídeos visuais (protegendo 100% a voz nos vídeos falados!).
+     - **Bot do Telegram:** dispara 10 min antes do horário com o MP4 + legenda pronta pra copiar + alertas de novos lotes do Gemini Neon.
      - **TikTok Content Posting API (Rascunhos / Inbox `video.upload`):** envia o MP4 direto para os Rascunhos do app do TikTok.
      - **Pasta `EDITADOS` (local / Google Drive):** organizada por `YYYY-MM-DD/HHhMM_peca/` com `FICHA_POSTAGEM.txt`.
 7. **Módulo de Métricas & Feedback Loop:** registre views, retenção 3s, cliques no carrinho e vendas (ou importe CSV do TikTok Studio) → atualiza `data/work/analytics_summary.json`, retroalimentando as próximas direções do Gemini Neon e os pesos dos horários!
@@ -31,7 +32,14 @@ Pipeline completo de **automação criativa, edição de vídeo, calendário int
 
 ## Instalação Rápida
 
-### Opção A — Rodar direto no seu PC (Linux / macOS / WSL)
+### Opção A — Rodar 24/7 em VPS Ubuntu/Debian (Recomendado)
+```bash
+chmod +x deploy_vps.sh
+./deploy_vps.sh
+```
+Instala automaticamente Python, FFmpeg, fontes Lato, Node.js 20+, `@creatok/cli` e o serviço `systemd` `tiktok-shop-studio`.
+
+### Opção B — Rodar direto no seu PC (Linux / macOS / WSL)
 Pré-requisitos: **Python 3.11+** e **FFmpeg** instalados (`sudo apt install ffmpeg` no Ubuntu/WSL ou `brew install ffmpeg` no macOS).
 
 ```bash
@@ -41,7 +49,7 @@ chmod +x run.sh
 
 Abra no navegador: **http://localhost:8000** (também acessível no celular pela mesma rede Wi-Fi usando o IP do seu PC!).
 
-### Opção B — Docker (PC ou VPS na nuvem)
+### Opção C — Docker (PC ou VPS na nuvem)
 ```bash
 cp .env.example .env
 docker compose up --build -d
@@ -51,7 +59,7 @@ docker compose up --build -d
 
 ## Uso no Dia a Dia com Gemini Neon (Antigravity)
 
-Basta abrir este projeto no **Antigravity** (ou mandar o link neste chat) e pedir:
+Basta abrir este projeto no **Antigravity** (ou configurar uma **Automation** na sua VPS) e pedir:
 
 > *"Processa a pasta https://drive.google.com/drive/folders/... usando a skill `tiktok-shop-producer`"*
 
@@ -60,20 +68,28 @@ Comandos CLI que o Gemini Neon (ou você no terminal) utiliza:
 ```bash
 export PYTHONPATH=backend
 
-# 1. Sincronizar pasta do Drive, baixar e gerar storyboards + transcrições
-.venv/bin/python -m app.cli ingest --drive-url "https://drive.google.com/drive/folders/..." --prepare
+# 1. Sincronizar novidades do Drive e listar peças pendentes
+.venv/bin/python -m app.cli pending --sync
 
-# 2. Aplicar edit_plan.json gerado pelo Gemini Neon, renderizar tudo e agendar 5/dia
+# 2. Consultar Radar de Músicas Virais BR + Biblioteca Oficial TikTok Shop
+.venv/bin/python -m app.cli creatok-music
+
+# 3. Aplicar edit_plan.json gerado pelo Gemini Neon, renderizar tudo e agendar 5/dia
 .venv/bin/python -m app.cli apply-plan --plan data/work/edit_plan.json --render --schedule --posts-per-day 5
 
-# 3. Exportar pasta EDITADOS e/ou disparar no Telegram / TikTok Rascunhos
-.venv/bin/python -m app.cli deliver --channel export
+# 4. Vincular vitrine do TikTok Shop e agendar automaticamente via CreatOK (carrinho laranja + BRT)
+.venv/bin/python -m app.cli creatok-products --refresh --auto-match
+.venv/bin/python -m app.cli deliver --channel creatok
 ```
 
 ---
 
 ## Configurando as Integrações Opcionais
 
+- **CreatOK Official TikTok Shop Publisher (Postagem Automática c/ Carrinho Laranja — Grátis até 5 contas):**
+  1. Conecte a conta TikTok Shop Brasil da Fran em [creatok.ai/tiktok-shop-video-publisher](https://www.creatok.ai/tiktok-shop-video-publisher).
+  2. Na VPS, autentique o CLI uma única vez: `creatok auth login --no-browser`.
+  3. Valide com `PYTHONPATH=backend .venv/bin/python -m app.cli creatok-status` e `creatok-products --refresh --auto-match`.
 - **Bot do Telegram (recomendado — leva 1 minuto, 100% grátis):**
   1. Fale com `@BotFather` no Telegram → `/newbot` → copie o `TELEGRAM_BOT_TOKEN`.
   2. Fale com `@userinfobot` → pegue seu `TELEGRAM_CHAT_ID`.

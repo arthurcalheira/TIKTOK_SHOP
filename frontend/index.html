@@ -60,6 +60,7 @@
           <span class="engine-meta">US$ 0 API extra · Fuso BRT</span>
         </div>
         <div class="channel-dots" id="sidebar-channels">
+          <span class="channel-row" id="dot-creatok"><i class="dot"></i> CreatOK Shop (Carrinho)</span>
           <span class="channel-row" id="dot-export"><i class="dot on"></i> Pasta EDITADOS</span>
           <span class="channel-row" id="dot-telegram"><i class="dot"></i> Bot Telegram</span>
           <span class="channel-row" id="dot-tiktok"><i class="dot"></i> Rascunhos TikTok</span>
@@ -79,6 +80,7 @@
             <h1 id="heading-acervo">Acervo do Google Drive</h1>
           </div>
           <div class="header-actions">
+            <button class="btn btn-secondary" id="btn-creatok-automatch">Sincronizar Vitrine (CreatOK)</button>
             <button class="btn btn-secondary" id="btn-open-import-plan">Importar Plano Neon (JSON)</button>
             <button class="btn btn-secondary" id="btn-auto-plan-all">Auto-Planejar Offline</button>
           </div>
@@ -197,8 +199,10 @@
             <h1 id="heading-calendario">Calendário Inteligente (4–6/dia)</h1>
           </div>
           <div class="header-actions">
+            <button class="btn btn-secondary" id="btn-open-music-radar">Radar Músicas BR</button>
             <button class="btn btn-secondary" id="btn-deliver-export-all">Exportar Pasta EDITADOS</button>
-            <button class="btn btn-primary" id="btn-generate-schedule">Gerar / Atualizar Grade</button>
+            <button class="btn btn-primary" id="btn-deliver-creatok-all">Agendar Tudo no TikTok Shop</button>
+            <button class="btn btn-secondary" id="btn-generate-schedule">Gerar / Atualizar Grade</button>
           </div>
         </header>
 
@@ -403,6 +407,7 @@
             <h1 id="heading-config">Playbook &amp; Configurações</h1>
           </div>
           <div class="header-actions">
+            <button class="btn btn-secondary" id="btn-detect-creatok">Detectar Conta CreatOK</button>
             <button class="btn btn-secondary" id="btn-copy-fran-guide">Copiar Guia da Fran (WhatsApp)</button>
             <button class="btn btn-primary" id="btn-connect-tiktok">Conectar Rascunhos TikTok (OAuth)</button>
           </div>
@@ -423,6 +428,17 @@
               <label class="field">
                 <span class="field-label">Intervalo mín. mesma peça (h)</span>
                 <input type="number" name="min_hours_between_same_piece" min="12" max="120" />
+              </label>
+              <label class="field">
+                <span class="field-label">CreatOK Connection UID (auto se vazio)</span>
+                <input type="text" name="creatok_connection_uid" placeholder="Ex.: conn_... (vazio = auto)" />
+              </label>
+              <label class="field">
+                <span class="field-label">Música oficial auto em vídeos visuais</span>
+                <select name="creatok_auto_music_visuals">
+                  <option value="true">Sim (nunca cobre vídeo falado)</option>
+                  <option value="false">Não (somente se escolher)</option>
+                </select>
               </label>
               <label class="field">
                 <span class="field-label">Telegram Bot Token</span>

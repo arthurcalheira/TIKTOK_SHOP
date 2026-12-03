@@ -1,0 +1,568 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import urllib.request
+from datetime import datetime, timezone
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.models import Piece, ScheduleSlot, VideoVariation
+from app.services.utils import get_runtime_setting, slugify
+
+logger = logging.getLogger(__name__)
+
+
+def _find_creatok_bin() -> str | None:
+    return shutil.which("creatok")
+
+
+def _run_creatok(args: list[str], timeout_sec: int = 180) -> dict[str, Any]:
+    """Executes the official @creatok/cli binary and parses its JSON output."""
+    bin_path = _find_creatok_bin()
+    if not bin_path:
+        raise RuntimeError(
+            "CreatOK CLI não instalado. Instale na VPS com: npm install -g @creatok/cli@latest"
+        )
+    cmd = [bin_path, *args]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec)
+    raw = (proc.stdout or "").strip() or (proc.stderr or "").strip()
+
+    parsed: dict[str, Any] = {}
+    if raw:
+        # Parse last JSON object in output (in case CLI prints notices before JSON)
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            idx = raw.find("{")
+            if idx >= 0:
+                try:
+                    parsed = json.loads(raw[idx:])
+                except json.JSONDecodeError:
+                    parsed = {"ok": proc.returncode == 0, "raw_output": raw}
+            else:
+                parsed = {"ok": proc.returncode == 0, "raw_output": raw}
+
+    if proc.returncode != 0 or parsed.get("ok") is False:
+        err_obj = parsed.get("error") if isinstance(parsed.get("error"), dict) else {}
+        msg = err_obj.get("message") or parsed.get("message") or raw[-500:] or f"Exit {proc.returncode}"
+        raise RuntimeError(f"CreatOK CLI erro ({' '.join(args[:3])}): {msg}")
+
+    return parsed
+
+
+def creatok_status(db: Session) -> dict[str, Any]:
+    """Checks CLI availability, OAuth login state, and connected TikTok Shop accounts."""
+    bin_path = _find_creatok_bin()
+    saved_uid = get_runtime_setting(db, "creatok_connection_uid", "").strip()
+    if not bin_path:
+        return {
+            "cli_installed": False,
+            "authenticated": False,
+            "connection_uid": saved_uid,
+            "connections": [],
+            "hint": "Rode: npm install -g @creatok/cli@latest && creatok auth login --no-browser",
+        }
+
+    authenticated = False
+    credential_kind = None
+    try:
+        auth_res = _run_creatok(["auth", "status"], timeout_sec=15)
+        data = auth_res.get("data") or {}
+        authenticated = bool(data.get("authenticated") or data.get("logged_in") or data.get("credential_kind"))
+        credential_kind = data.get("credential_kind")
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "cli_installed": True,
+            "authenticated": False,
+            "connection_uid": saved_uid,
+            "connections": [],
+            "error": str(exc),
+        }
+
+    connections: list[dict[str, Any]] = []
+    if authenticated:
+        try:
+            connections = list_creatok_connections()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Falha ao listar conexões CreatOK: %s", exc)
+
+    effective_uid = saved_uid
+    if not effective_uid and connections:
+        # Prefer TikTok Shop / Brazil connection automatically if only one exists
+        shop_conns = [c for c in connections if "shop" in str(c.get("platform", "")).lower() or c.get("region") == "BR"]
+        chosen = shop_conns[0] if shop_conns else connections[0]
+        effective_uid = str(chosen.get("uid") or chosen.get("connection_uid") or "")
+
+    return {
+        "cli_installed": True,
+        "authenticated": authenticated,
+        "credential_kind": credential_kind,
+        "connection_uid": effective_uid,
+        "connections": connections,
+    }
+
+
+def _extract_list(payload: dict[str, Any], *keys: str) -> list[dict[str, Any]]:
+    data = payload.get("data")
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for k in keys:
+            val = data.get(k)
+            if isinstance(val, list):
+                return val
+    for k in keys:
+        val = payload.get(k)
+        if isinstance(val, list):
+            return val
+    return []
+
+
+def list_creatok_connections() -> list[dict[str, Any]]:
+    res = _run_creatok(["publish", "connection", "list"], timeout_sec=30)
+    raw_items = _extract_list(res, "connections", "items", "accounts")
+    normalized: list[dict[str, Any]] = []
+    for item in raw_items:
+        uid = item.get("connection_uid") or item.get("uid") or item.get("id") or ""
+        normalized.append(
+            {
+                "uid": str(uid),
+                "name": item.get("display_name") or item.get("account_name") or item.get("handle") or item.get("name") or str(uid),
+                "platform": item.get("platform") or item.get("channel") or "tiktok_shop",
+                "region": item.get("region") or item.get("country") or "",
+                "status": item.get("status") or "active",
+            }
+        )
+    return normalized
+
+
+def resolve_connection_uid(db: Session, explicit_uid: str | None = None) -> str:
+    uid = (explicit_uid or get_runtime_setting(db, "creatok_connection_uid", "")).strip()
+    if uid:
+        return uid
+    conns = list_creatok_connections()
+    if not conns:
+        raise RuntimeError(
+            "Nenhuma conta TikTok Shop conectada no CreatOK. Conecte em creatok.ai/tiktok-shop-video-publisher."
+        )
+    shop_conns = [c for c in conns if "shop" in str(c.get("platform", "")).lower()]
+    chosen = shop_conns[0] if shop_conns else conns[0]
+    return str(chosen["uid"])
+
+
+def sync_and_list_products(
+    db: Session,
+    connection_uid: str | None = None,
+    refresh: bool = False,
+    query: str | None = None,
+    source: str | None = None,
+) -> dict[str, Any]:
+    """Lists publishable products from Fran's TikTok Shop Showcase / Shop catalog via CreatOK."""
+    uid = resolve_connection_uid(db, connection_uid)
+    sync_tracking_id = None
+    if refresh:
+        try:
+            s_res = _run_creatok(["publish", "product", "sync", "--connection", uid], timeout_sec=45)
+            sync_tracking_id = (s_res.get("data") or {}).get("tracking_id")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Product sync warning: %s", exc)
+
+    args = [
+        "publish",
+        "product",
+        "list",
+        "--connection",
+        uid,
+        "--eligibility",
+        "publishable",
+        "--page-size",
+        "100",
+    ]
+    if source:
+        args += ["--source", source]
+    if query:
+        args += ["--query", query]
+
+    res = _run_creatok(args, timeout_sec=45)
+    raw_items = _extract_list(res, "products", "items")
+
+    # Fallback: try showcase source explicitly if default returned empty
+    if not raw_items and not source:
+        try:
+            res2 = _run_creatok(
+                ["publish", "product", "list", "--connection", uid, "--source", "showcase", "--page-size", "100"],
+                timeout_sec=45,
+            )
+            raw_items = _extract_list(res2, "products", "items")
+        except Exception:  # noqa: BLE001
+            pass
+
+    products: list[dict[str, Any]] = []
+    for item in raw_items:
+        pid = item.get("product_id") or item.get("id") or ""
+        title = item.get("product_title") or item.get("title") or item.get("name") or str(pid)
+        products.append(
+            {
+                "product_id": str(pid),
+                "product_title": str(title),
+                "price": item.get("price") or item.get("sale_price") or "",
+                "source": item.get("source") or source or "showcase",
+                "raw": item,
+            }
+        )
+
+    return {
+        "connection_uid": uid,
+        "sync_tracking_id": sync_tracking_id,
+        "count": len(products),
+        "products": products,
+    }
+
+
+def auto_match_piece_product(piece_name: str, products: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Fuzzy-matches a Drive folder piece name (e.g. 'Calça Aladim') to Fran's Showcase product."""
+    if not products:
+        return None
+    target_tokens = set(slugify(piece_name).split("-"))
+    target_norm = slugify(piece_name)
+
+    best_score = 0.0
+    best_item: dict[str, Any] | None = None
+    for prod in products:
+        title = str(prod.get("product_title") or prod.get("title") or "")
+        p_norm = slugify(title)
+        p_tokens = set(p_norm.split("-"))
+        overlap = len(target_tokens & p_tokens) / max(len(target_tokens), 1)
+        seq = SequenceMatcher(None, target_norm, p_norm).ratio()
+        score = (overlap * 0.65) + (seq * 0.35)
+        if target_norm and target_norm in p_norm:
+            score += 0.3
+        if score > best_score:
+            best_score = score
+            best_item = prod
+
+    return best_item if best_score >= 0.42 else None
+
+
+def fetch_tokchart_brazil(limit: int = 12) -> list[dict[str, Any]]:
+    """Fetches daily trending TikTok songs in Brazil from TokChart as a live viral radar."""
+    url = "https://tokchart.com/pt-br/musicas-do-tiktok"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            )
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            body = resp.read().decode("utf-8", errors="ignore")
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("TokChart BR indisponível: %s", exc)
+        return []
+
+    # Extract song/artist pairs from links or headings cleanly
+    matches = re.findall(
+        r'href="/pt-br/musica/[^"]+"[^>]*>([^<]{2,90})</a>',
+        body,
+    )
+    seen: set[str] = set()
+    tracks: list[dict[str, Any]] = []
+    for raw_title in matches:
+        clean = re.sub(r"\s+", " ", raw_title).strip()
+        if not clean or clean.lower() in seen:
+            continue
+        seen.add(clean.lower())
+        tracks.append({"title": clean, "source": "tokchart_br"})
+        if len(tracks) >= limit:
+            break
+    return tracks
+
+
+def get_trending_and_searchable_music(
+    db: Session,
+    connection_uid: str | None = None,
+    query: str | None = None,
+) -> dict[str, Any]:
+    """
+    Returns official selectable TikTok Shop music via CreatOK CLI (trending + optional search)
+    paired with the live TokChart Brazil viral radar.
+    """
+    official_items: list[dict[str, Any]] = []
+    creatok_error: str | None = None
+
+    if _find_creatok_bin():
+        try:
+            uid = resolve_connection_uid(db, connection_uid)
+            if query and query.strip():
+                res = _run_creatok(
+                    [
+                        "publish",
+                        "music",
+                        "search",
+                        "--connection",
+                        uid,
+                        "--query",
+                        query.strip(),
+                        "--region",
+                        "BR",
+                        "--page-size",
+                        "20",
+                    ],
+                    timeout_sec=35,
+                )
+            else:
+                res = _run_creatok(
+                    ["publish", "music", "trending", "--connection", uid],
+                    timeout_sec=35,
+                )
+            official_items = _extract_list(res, "items", "music", "tracks", "songs")
+        except Exception as exc:  # noqa: BLE001
+            creatok_error = str(exc)
+
+    radar_br = fetch_tokchart_brazil(limit=10)
+    return {
+        "official_selectable_music": official_items,
+        "tokchart_brazil_radar": radar_br,
+        "creatok_error": creatok_error,
+    }
+
+
+def build_creatok_shop_envelope(
+    connection_uid: str,
+    idempotency_key: str,
+    file_id: str,
+    file_kind: str,
+    product_id: str,
+    product_title: str,
+    caption: str,
+    audio_mode: str,
+    scheduled_at_utc: datetime | None = None,
+    selected_music: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Builds the strict snake_case CreatOK `tiktok_shop_video` submit envelope.
+    IMPORTANT:
+      - Always sets `is_ai_generated: false` (real recordings of Fran wearing real clothes).
+      - Uses `timezone: "BRT"` for Brazil schedule dispatch (60s to 30 days ahead).
+      - Protects Fran's voice: NEVER attaches `selected_music` on `clean_voice` videos because
+        TikTok library music can cover original speech/voiceover!
+    """
+    provider_options: dict[str, Any] = {
+        "product_id": str(product_id),
+        "product_title": str(product_title)[:200],
+        "title": (caption or product_title)[:2200],
+        "is_ai_generated": False,
+    }
+
+    # Only attach selectable TikTok library music on visual/muted videos so voiceovers stay intact
+    if selected_music and audio_mode != "clean_voice":
+        provider_options["selected_music"] = selected_music
+
+    envelope: dict[str, Any] = {
+        "kind": "tiktok_shop_video",
+        "connection_uid": str(connection_uid),
+        "idempotency_key": str(idempotency_key),
+        "timezone": "BRT",
+        "media": {
+            "file_id": str(file_id),
+            "file_kind": str(file_kind or "video_file"),
+        },
+        "provider_options": provider_options,
+    }
+
+    if scheduled_at_utc is not None:
+        dt = scheduled_at_utc
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        now_ms = int(time.time() * 1000)
+        target_ms = int(dt.timestamp() * 1000)
+        # CreatOK allows 60 seconds to 30 days in the future
+        min_ms = now_ms + 90 * 1000
+        max_ms = now_ms + 29 * 86400 * 1000
+        if target_ms >= min_ms:
+            envelope["schedule"] = {"at": min(target_ms, max_ms)}
+
+    return envelope
+
+
+def publish_variation_via_creatok(
+    db: Session,
+    variation: VideoVariation,
+    slot: ScheduleSlot | None = None,
+    connection_uid: str | None = None,
+    product_id: str | None = None,
+    product_title: str | None = None,
+    selected_music: dict[str, Any] | None = None,
+    publish_now: bool = False,
+) -> dict[str, Any]:
+    """
+    Full automated TikTok Shop publishing via official @creatok/cli:
+      1) Upload rendered MP4 via `creatok assets create --type video --purpose tiktok_shop_publish`
+      2) Prepare Shop `file_id` via `creatok publish video prepare`
+      3) Resolve Showcase product_id (piece mapping or auto-match) and optional trending music for visuals
+      4) Submit scheduled Shop video via `creatok publish job submit` (with Orange Cart + BRT timezone)
+    """
+    if not variation.render_path or not Path(variation.render_path).exists():
+        raise FileNotFoundError(f"MP4 renderizado não encontrado para variação #{variation.id}.")
+
+    piece = db.get(Piece, variation.piece_id)
+    if piece is None:
+        raise ValueError(f"Peça #{variation.piece_id} não encontrada.")
+
+    uid = resolve_connection_uid(db, connection_uid)
+
+    # Resolve Showcase product_id & product_title
+    pid = (product_id or piece.creatok_product_id or "").strip()
+    ptitle = (product_title or piece.creatok_product_title or "").strip()
+    if not pid:
+        catalog = sync_and_list_products(db, connection_uid=uid, refresh=False)
+        matched = auto_match_piece_product(piece.name, catalog["products"])
+        if matched:
+            pid = matched["product_id"]
+            ptitle = matched["product_title"]
+            piece.creatok_product_id = pid
+            piece.creatok_product_title = ptitle
+            db.commit()
+        else:
+            raise RuntimeError(
+                f"Peça '{piece.name}' ainda não está vinculada a um produto do carrinho no CreatOK. "
+                "Clique em 'Vincular Produto (CreatOK)' na aba Acervo ou informe product_id."
+            )
+    if not ptitle:
+        ptitle = piece.product_hint or piece.name
+
+    # Auto-pick official trending music for muted visual videos if enabled & none explicitly provided
+    music_obj = selected_music
+    auto_music = get_runtime_setting(
+        db, "creatok_auto_music_visuals", str(get_settings().creatok_auto_music_visuals)
+    ).lower() in ("1", "true", "yes")
+    if music_obj is None and auto_music and variation.audio_mode != "clean_voice":
+        try:
+            m_res = get_trending_and_searchable_music(db, connection_uid=uid)
+            official = m_res.get("official_selectable_music") or []
+            if official:
+                # Rotate across trending tracks by variation id so videos don't all reuse track #0
+                music_obj = official[variation.id % min(len(official), 10)]
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Não foi possível buscar música oficial no CreatOK: %s", exc)
+
+    # Build final caption + hashtags
+    hashtags = json.loads(variation.hashtags_json or "[]")
+    full_caption = (variation.caption or "").strip()
+    if hashtags:
+        full_caption = f"{full_caption}\n\n{' '.join(hashtags)}".strip()
+
+    op_prefix = f"fran-v{variation.id}-{int(time.time())}"
+
+    # Step 1: Create formal video Asset in CreatOK
+    asset_res = _run_creatok(
+        [
+            "assets",
+            "create",
+            "--type",
+            "video",
+            "--file",
+            str(Path(variation.render_path).resolve()),
+            "--purpose",
+            "tiktok_shop_publish",
+        ],
+        timeout_sec=300,
+    )
+    asset_payload = (asset_res.get("data") or {}).get("asset") or asset_res.get("data") or asset_res
+
+    with tempfile.TemporaryDirectory(prefix="creatok_pub_") as tmp_dir:
+        tmp = Path(tmp_dir)
+        asset_json = tmp / "asset.json"
+        asset_json.write_text(json.dumps(asset_payload, ensure_ascii=False), encoding="utf-8")
+
+        # Step 2: Prepare Shop video file_id
+        prep_res = _run_creatok(
+            [
+                "publish",
+                "video",
+                "prepare",
+                "--connection",
+                uid,
+                "--file",
+                str(asset_json),
+                "--operation-id",
+                f"{op_prefix}-prep",
+            ],
+            timeout_sec=300,
+        )
+        prep_data = prep_res.get("data") or {}
+        file_id = prep_data.get("file_id") or (prep_data.get("media") or {}).get("file_id")
+        file_kind = prep_data.get("file_kind") or (prep_data.get("media") or {}).get("file_kind") or "video_file"
+        if not file_id:
+            raise RuntimeError(f"CreatOK video prepare não retornou file_id: {prep_res}")
+
+        # Step 3: Build & submit scheduled Shop video envelope
+        sched_dt = None if publish_now else (slot.scheduled_at if slot else None)
+        idem_seed = f"{uid}:{variation.id}:{pid}:{sched_dt.isoformat() if sched_dt else 'now'}"
+        idem_key = f"fran_{variation.id}_{hashlib.sha256(idem_seed.encode()).hexdigest()[:16]}"
+
+        envelope = build_creatok_shop_envelope(
+            connection_uid=uid,
+            idempotency_key=idem_key,
+            file_id=str(file_id),
+            file_kind=str(file_kind),
+            product_id=pid,
+            product_title=ptitle,
+            caption=full_caption,
+            audio_mode=variation.audio_mode,
+            scheduled_at_utc=sched_dt,
+            selected_music=music_obj,
+        )
+        env_json = tmp / "envelope.json"
+        env_json.write_text(json.dumps(envelope, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        sub_res = _run_creatok(
+            [
+                "publish",
+                "job",
+                "submit",
+                "--file",
+                str(env_json),
+                "--operation-id",
+                f"{op_prefix}-submit",
+            ],
+            timeout_sec=120,
+        )
+
+    job_data = (sub_res.get("data") or {}).get("job") or sub_res.get("data") or {}
+    job_id = str(job_data.get("job_id") or job_data.get("id") or idem_key)
+    music_title = None
+    if isinstance(music_obj, dict):
+        music_title = music_obj.get("title") or music_obj.get("name") or music_obj.get("music_name")
+
+    if slot:
+        slot.creatok_job_id = job_id
+        slot.creatok_music_title = music_title
+        slot.status = "scheduled_creatok" if "schedule" in envelope else "posted"
+    variation.status = "delivered" if "schedule" in envelope else "posted"
+    db.commit()
+
+    return {
+        "variation_id": variation.id,
+        "connection_uid": uid,
+        "product_id": pid,
+        "product_title": ptitle,
+        "music_title": music_title,
+        "job_id": job_id,
+        "scheduled": "schedule" in envelope,
+        "schedule_at_ms": (envelope.get("schedule") or {}).get("at"),
+    }
