@@ -1,49 +1,51 @@
 /* ==========================================================================
-   Fran Calheira · TikTok Shop Studio — Frontend Controller
+   Fran Calheira · TikTok Shop Studio — Admin Express Controller
    ========================================================================== */
 
 const state = {
   pieces: [],
   variations: [],
-  schedule: { days: [], slots: [] },
+  schedule: { days: [], slots: [], total_slots: 0 },
   analytics: null,
   records: [],
   settings: {},
   deliveryStatus: null,
   docs: { playbook: "", fran: "" },
   selectedVariations: new Set(),
+  reviewStatusFilter: "",
+  cartFilter: "all",
+  creatokProducts: [],
+  radarTracks: [],
 };
 
 const FORMAT_LABELS = {
-  talking_head: "Provador Falado",
-  visual_tryon: "Look Visual + Frase",
-  detail_closeup: "Detalhe & Caimento",
+  talking_head: "Falado · 1,2x",
+  visual_tryon: "Visual",
+  detail_closeup: "Detalhe",
   problem_solution: "Dor → Solução",
-  styling_multi: "Styling / Coleção",
+  styling_multi: "Coleção",
 };
 
 const STATUS_META = {
-  discovered: { label: "Indexado", cls: "" },
+  discovered: { label: "No Drive", cls: "" },
   downloaded: { label: "Baixado", cls: "tag-amber" },
-  prepared: { label: "Preparado", cls: "tag-sage" },
-  planned: { label: "Planejado", cls: "tag-amber" },
+  prepared: { label: "Pronto p/ IA", cls: "tag-sage" },
+  planned: { label: "Sem Render", cls: "tag-amber" },
   rendering: { label: "Renderizando...", cls: "tag-accent" },
-  ready: { label: "Pronto p/ Revisão", cls: "tag-accent" },
+  ready: { label: "Pronto", cls: "tag-accent" },
   approved: { label: "Aprovado", cls: "tag-sage" },
-  scheduled: { label: "Agendado", cls: "tag-sage" },
-  scheduled_creatok: { label: "Agendado TikTok Shop", cls: "tag-sage" },
-  delivered: { label: "Entregue", cls: "tag-sage" },
+  scheduled: { label: "Na Agenda", cls: "tag-sage" },
+  scheduled_creatok: { label: "No TikTok Shop", cls: "tag-sage" },
+  delivered: { label: "No TikTok Shop", cls: "tag-sage" },
   posted: { label: "Postado", cls: "tag-sage" },
-  notified: { label: "Telegram Enviado", cls: "tag-sage" },
-  sent_draft: { label: "Nos Rascunhos TikTok", cls: "tag-sage" },
-  exported: { label: "Exportado", cls: "tag-sage" },
+  notified: { label: "Telegram", cls: "tag-sage" },
   error: { label: "Erro", cls: "tag-danger" },
 };
 
 async function api(path, options = {}) {
   const res = await fetch(path, options);
-  const contentType = res.headers.get("content-type") || "";
-  const data = contentType.includes("application/json") ? await res.json() : await res.text();
+  const ct = res.headers.get("content-type") || "";
+  const data = ct.includes("application/json") ? await res.json() : await res.text();
   if (!res.ok) {
     const msg = typeof data === "object" && data.detail ? data.detail : String(data || res.statusText);
     throw new Error(msg);
@@ -81,6 +83,10 @@ function closeModal(id) {
   document.getElementById(id).classList.add("hidden");
 }
 
+function pieceById(id) {
+  return state.pieces.find((p) => p.id === id) || null;
+}
+
 /* --- Navigation --- */
 function switchTab(tab) {
   document.querySelectorAll(".nav-item").forEach((b) => {
@@ -101,15 +107,12 @@ async function refreshAll() {
     loadSchedule(),
     loadAnalytics(),
   ]);
+  renderAttentionBar();
 }
 
 async function loadSettings() {
   const data = await api("/api/settings");
   state.settings = data.values || {};
-  const driveInput = document.getElementById("input-drive-url");
-  if (driveInput && !driveInput.value) {
-    driveInput.value = state.settings.default_drive_folder_url || "";
-  }
   const form = document.getElementById("form-settings");
   if (form) {
     Object.entries(state.settings).forEach(([k, v]) => {
@@ -132,21 +135,27 @@ async function loadDeliveryStatus() {
     if (dot) dot.classList.toggle("on", Boolean(on));
   };
   setDot("dot-creatok", st.creatok && st.creatok.authenticated && st.creatok.connection_uid);
-  setDot("dot-export", true);
   setDot("dot-telegram", st.telegram_configured);
-  setDot("dot-tiktok", st.tiktok && st.tiktok.connected);
 }
 
 async function loadPieces() {
   const data = await api("/api/pieces");
   state.pieces = data.pieces || [];
-  renderPieces();
+  const unlinked = state.pieces.filter((p) => !p.creatok_product_id).length;
+  const badge = document.getElementById("badge-carrinhos");
+  if (badge) {
+    badge.textContent = unlinked > 0 ? `${unlinked} p/ vincular` : String(state.pieces.length);
+    badge.classList.toggle("warn", unlinked > 0);
+  }
   populatePieceFilter();
+  renderPieces();
+  renderVariations();
+  renderAttentionBar();
 }
 
 async function loadVariations() {
   const pieceId = document.getElementById("filter-var-piece")?.value || "";
-  const status = document.getElementById("filter-var-status")?.value || "";
+  const status = state.reviewStatusFilter || "";
   const params = new URLSearchParams();
   if (pieceId) params.set("piece_id", pieceId);
   if (status) params.set("status", status);
@@ -155,6 +164,7 @@ async function loadVariations() {
   state.variations = data.variations || [];
   document.getElementById("badge-revisao").textContent = String(state.variations.length);
   renderVariations();
+  renderAttentionBar();
 }
 
 async function loadSchedule() {
@@ -162,6 +172,7 @@ async function loadSchedule() {
   state.schedule = data;
   document.getElementById("badge-calendario").textContent = String(data.total_slots || 0);
   renderSchedule();
+  renderAttentionBar();
 }
 
 async function loadAnalytics() {
@@ -175,105 +186,90 @@ async function loadAnalytics() {
 }
 
 async function loadDocs() {
-  const [pb, fran] = await Promise.all([
-    api("/api/docs/playbook"),
-    api("/api/docs/fran-guide"),
-  ]);
-  state.docs.playbook = pb;
-  state.docs.fran = fran;
-  document.getElementById("doc-viewer-content").textContent = pb;
+  try {
+    const [pb, fran] = await Promise.all([
+      api("/api/docs/playbook"),
+      api("/api/docs/fran-guide"),
+    ]);
+    state.docs.playbook = pb;
+    state.docs.fran = fran;
+  } catch {
+    // Non-blocking
+  }
 }
+
+/* --- Smart Attention Banner --- */
+function renderAttentionBar() {
+  const bar = document.getElementById("attention-bar");
+  if (!bar) return;
+
+  const unlinked = state.pieces.filter((p) => !p.creatok_product_id).length;
+  const pendingSlots = (state.schedule.slots || []).filter((s) => s.status === "scheduled").length;
+  const readyUnscheduled = state.variations.filter((v) => v.status === "ready").length;
+
+  if (unlinked > 0) {
+    bar.className = "attention-bar";
+    bar.innerHTML = `
+      <span><strong>${unlinked} peça(s)</strong> ainda estão sem produto vinculado no carrinho do TikTok Shop.</span>
+      <div class="attention-actions">
+        <button class="btn btn-primary btn-sm" onclick="goFilterUnlinkedCarts()">Vincular agora</button>
+      </div>`;
+    return;
+  }
+
+  if (pendingSlots > 0) {
+    bar.className = "attention-bar ready-state";
+    bar.innerHTML = `
+      <span><strong>${pendingSlots} vídeo(s)</strong> estão prontos na Agenda esperando envio para o TikTok Shop (CreatOK).</span>
+      <div class="attention-actions">
+        <button class="btn btn-primary btn-sm" onclick="switchTab('calendario')">Ir para Agenda</button>
+      </div>`;
+    return;
+  }
+
+  if (readyUnscheduled > 0) {
+    bar.className = "attention-bar ready-state";
+    bar.innerHTML = `
+      <span><strong>${readyUnscheduled} vídeo(s)</strong> renderizados aguardando sua aprovação.</span>
+      <div class="attention-actions">
+        <button class="btn btn-secondary btn-sm" onclick="switchTab('revisao')">Revisar</button>
+      </div>`;
+    return;
+  }
+
+  bar.className = "attention-bar hidden";
+  bar.innerHTML = "";
+}
+
+window.goFilterUnlinkedCarts = function () {
+  state.cartFilter = "unlinked";
+  document.querySelectorAll("#cart-filter-pills .seg-pill").forEach((b) => {
+    b.classList.toggle("active", b.dataset.cart === "unlinked");
+  });
+  renderPieces();
+  switchTab("carrinhos");
+};
 
 /* --- Renderers --- */
 function populatePieceFilter() {
   const sel = document.getElementById("filter-var-piece");
   if (!sel) return;
   const current = sel.value;
-  sel.innerHTML = `<option value="">Todas as peças</option>` + state.pieces
-    .map((p) => `<option value="${p.id}">${esc(p.name)}</option>`)
-    .join("");
+  sel.innerHTML =
+    `<option value="">Todas as peças</option>` +
+    state.pieces.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
   sel.value = current;
-}
-
-function renderPieces() {
-  const totalAssets = state.pieces.reduce((s, p) => s + p.asset_count, 0);
-  const totalPrepared = state.pieces.reduce((s, p) => s + p.prepared_count, 0);
-  const totalVars = state.pieces.reduce((s, p) => s + p.variation_count, 0);
-
-  document.getElementById("stat-pieces").textContent = String(state.pieces.length);
-  document.getElementById("stat-assets").textContent = String(totalAssets);
-  document.getElementById("stat-prepared").textContent = String(totalPrepared);
-  document.getElementById("stat-variations").textContent = String(totalVars);
-
-  const container = document.getElementById("pieces-container");
-  if (!state.pieces.length) {
-    container.innerHTML = `
-      <div class="empty-state">
-        <h3>Nenhuma peça sincronizada ainda</h3>
-        <p>Clique em <strong>Sincronizar Drive</strong> acima para listar as pastas da Fran.</p>
-      </div>`;
-    return;
-  }
-
-  container.innerHTML = state.pieces
-    .map((p) => {
-      const assetsHtml = p.assets
-        .map((a) => {
-          const dur = a.duration_sec ? `${a.duration_sec.toFixed(1)}s` : a.media_type.toUpperCase();
-          const hdr = a.is_hdr ? `<span class="tag tag-amber">HDR</span>` : "";
-          const speech =
-            a.status === "prepared"
-              ? a.has_speech
-                ? `<span class="tag tag-sage">Falado</span>`
-                : `<span class="tag">Visual</span>`
-              : "";
-          const sbBtn = a.storyboard_url
-            ? `<button class="btn btn-ghost btn-sm" onclick="viewStoryboard('${esc(a.storyboard_url)}', '${esc(p.name)} · ${esc(a.filename)}')">Storyboard</button>`
-            : "";
-          return `
-            <div class="asset-row">
-              <span class="asset-name" title="${esc(a.filename)} (${esc(a.drive_file_id)})">${esc(a.filename)}</span>
-              <div class="asset-badges">
-                <span class="tag">${dur}</span>
-                ${hdr}
-                ${speech}
-                ${sbBtn}
-              </div>
-            </div>`;
-        })
-        .join("");
-
-      const creatokBadge = p.creatok_product_id
-        ? `<div class="asset-badges" style="margin-top:6px"><span class="tag tag-sage" title="ID: ${esc(p.creatok_product_id)}">Carrinho CreatOK: ${esc((p.creatok_product_title || p.creatok_product_id).slice(0, 42))}</span></div>`
-        : `<div class="asset-badges" style="margin-top:6px"><span class="tag tag-amber">Carrinho CreatOK: não vinculado</span></div>`;
-
-      return `
-        <article class="piece-card">
-          <div class="piece-head">
-            <div>
-              <h3 class="piece-title">${esc(p.name)}</h3>
-              <div class="piece-meta">${p.video_count} vídeo(s) · ${p.prepared_count}/${p.asset_count} preparados · ${p.variation_count} variação(ões)</div>
-              ${creatokBadge}
-            </div>
-            ${tagHtml(p.status)}
-          </div>
-          <div class="asset-list">${assetsHtml || '<p class="muted">Sem arquivos de mídia.</p>'}</div>
-          <div class="piece-actions">
-            <button class="btn ${p.creatok_product_id ? "btn-secondary" : "btn-primary"} btn-sm" onclick="openCreatokProductModal(${p.id})">${p.creatok_product_id ? "Trocar Carrinho" : "Vincular Carrinho"}</button>
-            <button class="btn btn-ghost btn-sm" onclick="editPieceHint(${p.id})">Notas</button>
-          </div>
-        </article>`;
-    })
-    .join("");
 }
 
 function renderVariations() {
   const container = document.getElementById("variations-container");
+  if (!container) return;
+
   if (!state.variations.length) {
     container.innerHTML = `
       <div class="empty-state">
-        <h3>Nenhuma variação encontrada</h3>
-        <p>Importe o <code>edit_plan.json</code> do Gemini Neon ou clique em <strong>Auto-Planejar Offline</strong>.</p>
+        <h3>Nenhum vídeo neste filtro</h3>
+        <p>Troque o filtro acima ou aguarde a rotina automática do Gemini Neon processar novas peças.</p>
       </div>`;
     return;
   }
@@ -283,52 +279,67 @@ function renderVariations() {
       const checked = state.selectedVariations.has(v.id) ? "checked" : "";
       const fmt = FORMAT_LABELS[v.format_type] || v.format_type;
       const dur = v.rendered_duration_sec ? `${v.rendered_duration_sec.toFixed(1)}s` : "—";
-      const audioLabel = v.audio_mode === "clean_voice" ? "Voz limpa" : "Mudo (som viral)";
+      const piece = pieceById(v.piece_id);
+      const hasCart = Boolean(piece && piece.creatok_product_id);
+      const cartText = hasCart
+        ? piece.creatok_product_title || piece.creatok_product_id
+        : "Sem carrinho vinculado";
+
       const previewInner = v.video_url
         ? `<video src="${esc(v.video_url)}?t=${encodeURIComponent(v.updated_at || "")}" poster="${esc(v.thumb_url || "")}" controls playsinline preload="metadata"></video>`
         : `<div class="var-placeholder">
-             <p>Variação planejada (${esc(v.generated_by)})</p>
-             <button class="btn btn-primary btn-sm" onclick="renderOne(${v.id}, this)">Renderizar MP4 Agora</button>
+             <p>Vídeo ainda não renderizado</p>
+             <button class="btn btn-primary btn-sm" onclick="renderOne(${v.id}, this)">Renderizar MP4</button>
            </div>`;
+
+      const approveBtn =
+        v.video_url && !["scheduled", "delivered", "posted"].includes(v.status)
+          ? `<button class="btn btn-primary btn-sm" onclick="approveOne(${v.id}, this)">Aprovar</button>`
+          : "";
 
       return `
         <article class="var-card">
           <div class="var-card-head">
             <label class="var-check-wrap">
               <input type="checkbox" ${checked} onchange="toggleVarSelect(${v.id}, this.checked)" />
-              <div>
-                <strong>${esc(v.piece_name)}</strong>
-                <div class="var-code">${esc(v.variation_code)} · ${dur}</div>
+              <div style="min-width:0">
+                <span class="var-piece-name">${esc(v.piece_name)}</span>
+                <span class="var-code">${esc(v.variation_code)} · ${dur}</span>
               </div>
             </label>
             ${tagHtml(v.status)}
           </div>
 
+          <div class="var-cart-strip ${hasCart ? "" : "missing"}">
+            <span class="var-cart-label" title="${esc(cartText)}">${hasCart ? "Carrinho: " : ""}${esc(cartText)}</span>
+            <button class="var-cart-btn" onclick="openCreatokProductModal(${v.piece_id})">${hasCart ? "Trocar" : "Vincular"}</button>
+          </div>
+
           <div class="var-preview">
             ${previewInner}
             <div class="safezone-overlay">
-              <div class="sz-top">TOPO BLOQUEADO (240px)</div>
+              <div class="sz-top">TOPO (270px)</div>
               <div class="sz-right"></div>
               <div class="sz-bottom">CARRINHO LARANJA + LEGENDA TIKTOK SHOP (660px)</div>
             </div>
           </div>
 
           <div class="var-body">
-            <div class="asset-badges">
+            <div class="var-meta-tags">
               <span class="tag tag-accent">${esc(fmt)}</span>
-              <span class="tag">${audioLabel}</span>
+              <span class="tag">${v.audio_mode === "clean_voice" ? "Voz limpa" : "Música Shop"}</span>
             </div>
-            <h3 class="var-title">${esc(v.title)}</h3>
-            ${v.hook_text ? `<p class="var-hook"><strong>Hook:</strong> ${esc(v.hook_text)}</p>` : ""}
-            <p class="var-caption">${esc(v.caption)}</p>
-            ${v.error_message ? `<p class="tag tag-danger">${esc(v.error_message.slice(0, 120))}</p>` : ""}
+            ${v.hook_text ? `<p class="var-hook">${esc(v.hook_text.replace(/\|/g, " · "))}</p>` : ""}
+            ${v.caption ? `<p class="var-caption">${esc(v.caption)}</p>` : ""}
+            ${v.error_message ? `<span class="tag tag-danger">${esc(v.error_message.slice(0, 110))}</span>` : ""}
           </div>
 
           <div class="var-footer">
-            <button class="btn btn-secondary btn-sm" onclick="openEditVar(${v.id})">Editar / Re-render</button>
-            <button class="btn btn-secondary btn-sm" onclick="copyVarCaption(${v.id})">Copiar Copy</button>
-            <button class="btn btn-ghost btn-sm" onclick="viewPostingSheet(${v.id})">Ficha 20s</button>
-            ${v.video_url ? `<a class="btn btn-ghost btn-sm" href="${esc(v.video_url)}" download>Baixar MP4</a>` : ""}
+            <div class="var-footer-left">
+              ${approveBtn}
+              <button class="btn btn-secondary btn-sm" onclick="openEditVar(${v.id})">Editar</button>
+            </div>
+            ${v.video_url ? `<a class="btn btn-ghost btn-sm" href="${esc(v.video_url)}" download>Baixar</a>` : ""}
           </div>
         </article>`;
     })
@@ -341,8 +352,8 @@ function renderSchedule() {
   if (!days.length) {
     container.innerHTML = `
       <div class="empty-state">
-        <h3>Calendário ainda vazio</h3>
-        <p>Renderize suas variações e clique em <strong>Gerar / Atualizar Grade</strong> para agendar 4–6 posts/dia nos picos do Brasil.</p>
+        <h3>Agenda vazia</h3>
+        <p>Aprove os vídeos na aba <strong>Revisar</strong> ou clique em <strong>Gerar Grade</strong> acima.</p>
       </div>`;
     return;
   }
@@ -354,35 +365,37 @@ function renderSchedule() {
       const rowsHtml = day.slots
         .map((s) => {
           const fmt = FORMAT_LABELS[s.format_type] || s.format_type;
-          const cartLabel = s.creatok_product_title || s.product_search_hint;
-          const soundHint = s.creatok_music_title
-            ? `Música Shop: ${s.creatok_music_title}`
-            : (s.suggested_sounds || [])[0] || "Áudio em alta no TikTok Brasil";
-          const jobTag = s.creatok_job_id
-            ? `<span class="tag tag-sage" title="CreatOK Job ${esc(s.creatok_job_id)}">CreatOK OK</span>`
-            : "";
+          const cartLabel = s.creatok_product_title || "Sem carrinho vinculado";
+          const sentToCreatok = Boolean(s.creatok_job_id || s.status === "scheduled_creatok");
+          const musicTxt = s.creatok_music_title
+            ? ` · Música: ${s.creatok_music_title}`
+            : s.audio_mode === "clean_voice"
+              ? " · Voz limpa"
+              : " · Música auto";
+          const thumbHtml = s.thumb_url
+            ? `<img class="slot-thumb" src="${esc(s.thumb_url)}" alt="${esc(s.piece_name)}" />`
+            : `<div class="slot-thumb"></div>`;
+
           return `
             <div class="slot-row">
               <div>
                 <span class="slot-time">${esc(s.local_time)}</span>
                 <span class="slot-sub">${esc(s.slot_label)}</span>
               </div>
+              ${thumbHtml}
               <div>
                 <div class="slot-info-title">
-                  ${esc(s.piece_name)} · <span class="var-code">${esc(s.variation_code)}</span>
+                  <span>${esc(s.piece_name)}</span>
+                  <span class="var-code">${esc(s.variation_code)}</span>
                   ${tagHtml(s.status)}
-                  ${jobTag}
                 </div>
                 <div class="slot-info-meta">
-                  ${esc(fmt)} · Carrinho: <strong>${esc(cartLabel)}</strong> · ${esc(soundHint)}
+                  ${esc(fmt)} · Carrinho: <strong>${esc(cartLabel)}</strong>${esc(musicTxt)}
                 </div>
               </div>
               <div class="slot-actions">
-                <button class="btn btn-primary btn-sm" onclick="deliverSlot(${s.id}, 'creatok', this)">TikTok Shop (CreatOK)</button>
-                <button class="btn btn-secondary btn-sm" onclick="copyText(${JSON.stringify(s.full_caption)})">Copiar Legenda</button>
-                <button class="btn btn-secondary btn-sm" onclick="viewPostingSheet(${s.variation_id})">Ficha 20s</button>
+                <button class="btn ${sentToCreatok ? "btn-secondary" : "btn-primary"} btn-sm" onclick="deliverSlot(${s.id}, 'creatok', this)">${sentToCreatok ? "Reenviar Shop" : "TikTok Shop"}</button>
                 <button class="btn btn-secondary btn-sm" onclick="deliverSlot(${s.id}, 'telegram', this)">Telegram</button>
-                <button class="btn btn-ghost btn-sm" onclick="markSlotPosted(${s.id})">Marcar Postado</button>
                 <button class="btn btn-ghost btn-sm" onclick="unscheduleSlot(${s.id})">Desagendar</button>
               </div>
             </div>`;
@@ -393,10 +406,68 @@ function renderSchedule() {
         <section class="day-block">
           <div class="day-header">
             <h2 class="day-title">${formattedDate}</h2>
-            <span class="tag">${day.slots.length} vídeo(s) programados</span>
+            <span class="tag">${day.slots.length} vídeo(s)</span>
           </div>
           <div class="slot-list">${rowsHtml}</div>
         </section>`;
+    })
+    .join("");
+}
+
+function renderPieces() {
+  const container = document.getElementById("pieces-container");
+  const summaryEl = document.getElementById("carrinhos-summary");
+  const linkedCount = state.pieces.filter((p) => p.creatok_product_id).length;
+  const unlinkedCount = state.pieces.length - linkedCount;
+  if (summaryEl) {
+    summaryEl.textContent = `${state.pieces.length} peça(s) · ${linkedCount} com carrinho · ${unlinkedCount} pendente(s)`;
+  }
+
+  let list = state.pieces;
+  if (state.cartFilter === "unlinked") list = list.filter((p) => !p.creatok_product_id);
+  else if (state.cartFilter === "linked") list = list.filter((p) => Boolean(p.creatok_product_id));
+
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <h3>${state.cartFilter === "unlinked" ? "Tudo vinculado!" : "Nenhuma peça encontrada"}</h3>
+        <p>${state.cartFilter === "unlinked" ? "Todas as peças já têm produto do carrinho vinculado." : "Clique em Checar Drive acima para sincronizar."}</p>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = list
+    .map((p) => {
+      const sbAsset = (p.assets || []).find((a) => a.storyboard_url);
+      const coverInner = sbAsset
+        ? `<img src="${esc(sbAsset.storyboard_url)}" alt="${esc(p.name)}" loading="lazy" />`
+        : `<div class="piece-cover-empty">Aguardando preparo do Gemini Neon</div>`;
+      const hasCart = Boolean(p.creatok_product_id);
+
+      return `
+        <article class="piece-card ${hasCart ? "" : "unlinked"}">
+          <div class="piece-cover" onclick="openPieceStoryboards(${p.id})" title="Ver storyboards da peça">
+            ${coverInner}
+            <span class="piece-cover-count">${p.variation_count} vídeo(s) · ${p.video_count} bruto(s)</span>
+          </div>
+          <div class="piece-body">
+            <div class="piece-head">
+              <h3 class="piece-title">${esc(p.name)}</h3>
+              ${tagHtml(p.status)}
+            </div>
+            <div class="piece-cart-box ${hasCart ? "" : "missing"}">
+              ${
+                hasCart
+                  ? `<strong>Carrinho:</strong> ${esc(p.creatok_product_title || p.creatok_product_id)}`
+                  : `<strong>Sem carrinho vinculado</strong> — clique abaixo para escolher pela foto`
+              }
+            </div>
+          </div>
+          <div class="piece-actions">
+            <button class="btn ${hasCart ? "btn-secondary" : "btn-primary"} btn-sm" onclick="openCreatokProductModal(${p.id})">${hasCart ? "Trocar Carrinho" : "Vincular Carrinho"}</button>
+            <button class="btn btn-ghost btn-sm" onclick="openPieceStoryboards(${p.id})">Storyboards</button>
+          </div>
+        </article>`;
     })
     .join("");
 }
@@ -421,12 +492,11 @@ function renderAnalytics() {
           <td>${esc(FORMAT_LABELS[f.format_type] || f.format_type)}</td>
           <td>${f.videos}</td>
           <td>${f.avg_views}</td>
-          <td>${f.avg_retention_3s_pct}%</td>
           <td>${f.orders}</td>
           <td>R$ ${f.gmv_brl.toFixed(2)}</td>
         </tr>`
       )
-      .join("") || `<tr><td colspan="6" class="muted">Sem registros ainda.</td></tr>`;
+      .join("") || `<tr><td colspan="5" class="muted">Sem dados ainda.</td></tr>`;
 
   document.querySelector("#table-top-hours tbody").innerHTML =
     (s.top_hours || [])
@@ -439,7 +509,7 @@ function renderAnalytics() {
           <td>R$ ${h.gmv_brl.toFixed(2)}</td>
         </tr>`
       )
-      .join("") || `<tr><td colspan="5" class="muted">Sem registros ainda.</td></tr>`;
+      .join("") || `<tr><td colspan="5" class="muted">Sem dados ainda.</td></tr>`;
 
   document.querySelector("#table-metric-records tbody").innerHTML =
     state.records
@@ -456,101 +526,114 @@ function renderAnalytics() {
           <td><button class="btn btn-ghost btn-sm" onclick="deleteMetric(${r.id})">Excluir</button></td>
         </tr>`
       )
-      .join("") || `<tr><td colspan="9" class="muted">Registre suas primeiras postagens ou importe o CSV do TikTok Studio.</td></tr>`;
+      .join("") || `<tr><td colspan="9" class="muted">Importe o CSV do TikTok Studio ou registre um post acima.</td></tr>`;
 }
 
 /* --- Actions --- */
-window.viewStoryboard = function (url, title) {
-  document.getElementById("modal-preview-title").textContent = title;
-  document.getElementById("modal-preview-body").innerHTML = `<img class="storyboard-img" src="${esc(url)}" alt="Storyboard" />`;
-  openModal("modal-preview");
-};
-
-window.viewPostingSheet = async function (varId) {
-  try {
-    const text = await api(`/api/delivery/sheet/${varId}`);
-    document.getElementById("modal-preview-title").textContent = "Ficha de Postagem (20s no Celular)";
-    document.getElementById("modal-preview-body").innerHTML = `
-      <pre class="doc-viewer">${esc(text)}</pre>
-      <div class="modal-footer">
-        <button class="btn btn-primary" onclick="copyText(${JSON.stringify(text)})">Copiar Ficha Completa</button>
-      </div>`;
-    openModal("modal-preview");
-  } catch (err) {
-    toast(err.message, true);
-  }
-};
+window.switchTab = switchTab;
 
 window.copyText = async function (txt) {
   try {
     await navigator.clipboard.writeText(txt);
-    toast("Copiado para a área de transferência!");
+    toast("Copiado!");
   } catch {
     toast("Não foi possível copiar automaticamente.", true);
   }
 };
 
-window.copyVarCaption = function (varId) {
+window.toggleVarSelect = function (varId, checked) {
+  if (checked) state.selectedVariations.add(varId);
+  else state.selectedVariations.delete(varId);
+};
+
+window.renderOne = async function (varId, btn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Renderizando...";
+  }
+  try {
+    await api(`/api/variations/${varId}/render`, { method: "POST" });
+    toast("Vídeo renderizado!");
+    await loadVariations();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Renderizar MP4";
+    }
+  }
+};
+
+window.approveOne = async function (varId, btn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Agendando...";
+  }
+  try {
+    await api("/api/variations/approve-batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ variation_ids: [varId], auto_schedule: true }),
+    });
+    toast("Vídeo aprovado e colocado na Agenda!");
+    await Promise.all([loadVariations(), loadSchedule()]);
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Aprovar";
+    }
+  }
+};
+
+window.openEditVar = function (varId) {
   const v = state.variations.find((x) => x.id === varId);
   if (!v) return;
-  const full = [v.caption, (v.hashtags || []).join(" ")].filter(Boolean).join("\n\n");
-  window.copyText(full);
+  const form = document.getElementById("form-edit-var");
+  document.getElementById("edit-var-heading").textContent = `${v.piece_name} · ${v.variation_code}`;
+  form.elements.id.value = v.id;
+  form.elements.audio_mode.value = v.audio_mode || "mute_for_trending";
+  form.elements.hook_text.value = v.hook_text || "";
+  form.elements.overlay_phrase.value = v.overlay_phrase || "";
+  form.elements.cta_text.value = v.cta_text || "";
+  form.elements.caption.value = v.caption || "";
+  form.elements.hashtags.value = (v.hashtags || []).join(" ");
+  form.elements.remove_silences.checked = Boolean(v.remove_silences);
+  form.elements.subtitles_enabled.checked = Boolean(v.subtitles_enabled);
+  openModal("modal-edit-var");
 };
 
-window.preparePiece = async function (pieceId, btn) {
-  btn.disabled = true;
-  btn.textContent = "Baixando e preparando...";
-  try {
-    const res = await api(`/api/pieces/${pieceId}/prepare`, { method: "POST" });
-    toast(`Peça preparada: ${res.prepared_count} arquivo(s) + storyboards prontos!`);
-    await loadPieces();
-  } catch (err) {
-    toast(err.message, true);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Baixar & Preparar";
-  }
-};
-
-window.autoPlanPiece = async function (pieceId, btn) {
-  btn.disabled = true;
-  try {
-    const res = await api(`/api/pieces/${pieceId}/auto-plan`, { method: "POST" });
-    toast(`Geradas ${res.created + res.updated} variações anti-repetição!`);
-    await Promise.all([loadPieces(), loadVariations()]);
-  } catch (err) {
-    toast(err.message, true);
-  } finally {
-    btn.disabled = false;
-  }
-};
-
-window.editPieceHint = async function (pieceId) {
-  const piece = state.pieces.find((p) => p.id === pieceId);
+window.openPieceStoryboards = function (pieceId) {
+  const piece = pieceById(pieceId);
   if (!piece) return;
-  const url = prompt("Link do produto no TikTok Shop (opcional):", piece.product_url || "");
-  if (url === null) return;
-  const hint = prompt("Nome para buscar na vitrine do carrinho:", piece.product_hint || piece.name);
-  if (hint === null) return;
-  try {
-    await api(`/api/pieces/${pieceId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ product_url: url, product_hint: hint }),
-    });
-    toast("Dados do produto atualizados!");
-    await loadPieces();
-  } catch (err) {
-    toast(err.message, true);
+  const titleEl = document.getElementById("modal-preview-title");
+  const bodyEl = document.getElementById("modal-preview-body");
+  titleEl.textContent = `Storyboards · ${piece.name}`;
+  const sbs = (piece.assets || []).filter((a) => a.storyboard_url);
+  if (!sbs.length) {
+    bodyEl.innerHTML = `<p class="muted">Ainda não há storyboards gerados para esta peça.</p>`;
+  } else {
+    bodyEl.innerHTML = sbs
+      .map(
+        (a) => `
+        <div style="margin-bottom:16px">
+          <div class="field-label" style="margin-bottom:6px">${esc(a.filename)} · ${a.duration_sec ? `${a.duration_sec.toFixed(1)}s` : ""} ${a.has_speech ? "· Falado" : "· Visual"}</div>
+          <img class="storyboard-img" src="${esc(a.storyboard_url)}" alt="${esc(a.filename)}" />
+        </div>`
+      )
+      .join("");
   }
+  openModal("modal-preview");
 };
 
 window.openCreatokProductModal = async function (pieceId, refresh = false, query = "") {
-  const piece = state.pieces.find((p) => p.id === pieceId);
+  const piece = pieceById(pieceId);
   const titleEl = document.getElementById("modal-preview-title");
   const bodyEl = document.getElementById("modal-preview-body");
-  titleEl.textContent = `Vincular Carrinho CreatOK · ${piece ? piece.name : "Peça"}`;
-  bodyEl.innerHTML = `<p class="muted">Carregando vitrine do TikTok Shop via CreatOK...</p>`;
+  titleEl.textContent = `Vincular Carrinho · ${piece ? piece.name : "Peça"}`;
+  bodyEl.innerHTML = `<p class="muted">Carregando vitrine do TikTok Shop...</p>`;
   openModal("modal-preview");
 
   try {
@@ -578,10 +661,10 @@ window.openCreatokProductModal = async function (pieceId, refresh = false, query
     const refVisualHtml = firstSb
       ? `<div style="margin-bottom:12px; padding:10px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface-subtle)">
            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px">
-             <span class="field-label">Peça gravada pela Fran (${esc(piece.name)}) — compare com a foto do produto abaixo</span>
-             <a class="btn btn-ghost btn-sm" href="${esc(firstSb.storyboard_url)}" target="_blank" rel="noopener">Abrir Storyboard</a>
+             <span class="field-label">Peça gravada pela Fran (${esc(piece.name)}) — compare com a foto abaixo</span>
+             <a class="btn btn-ghost btn-sm" href="${esc(firstSb.storyboard_url)}" target="_blank" rel="noopener">Abrir Grande</a>
            </div>
-           <img src="${esc(firstSb.storyboard_url)}" alt="Storyboard ${esc(piece.name)}" style="width:100%; max-height:170px; object-fit:cover; border-radius:var(--radius-sm); border:1px solid var(--border)" />
+           <img src="${esc(firstSb.storyboard_url)}" alt="${esc(piece.name)}" style="width:100%; max-height:165px; object-fit:cover; border-radius:var(--radius-sm); border:1px solid var(--border)" />
          </div>`
       : "";
 
@@ -590,10 +673,10 @@ window.openCreatokProductModal = async function (pieceId, refresh = false, query
           .map((prod, idx) => {
             const isCurrent = piece && piece.creatok_product_id === prod.product_id;
             const thumbHtml = prod.image_url
-              ? `<a href="${esc(prod.image_url)}" target="_blank" rel="noopener" title="Abrir foto do produto em tamanho real" style="flex-shrink:0">
-                   <img src="${esc(prod.image_url)}" alt="${esc(prod.product_title)}" style="width:64px; height:64px; object-fit:cover; border-radius:8px; border:1px solid var(--border); display:block" />
+              ? `<a href="${esc(prod.image_url)}" target="_blank" rel="noopener" title="Abrir foto em tamanho real" style="flex-shrink:0">
+                   <img src="${esc(prod.image_url)}" alt="${esc(prod.product_title)}" style="width:62px; height:62px; object-fit:cover; border-radius:8px; border:1px solid var(--border); display:block" />
                  </a>`
-              : `<div style="width:64px; height:64px; border-radius:8px; border:1px dashed var(--border-strong); display:grid; place-items:center; font-size:10px; color:var(--ink-muted); flex-shrink:0">Sem foto</div>`;
+              : `<div style="width:62px; height:62px; border-radius:8px; border:1px dashed var(--border-strong); display:grid; place-items:center; font-size:10px; color:var(--ink-muted); flex-shrink:0">Sem foto</div>`;
             const metaBits = [
               prod.price ? `<strong>${esc(prod.price)}</strong>` : "",
               prod.shop_name ? esc(prod.shop_name) : "",
@@ -616,24 +699,24 @@ window.openCreatokProductModal = async function (pieceId, refresh = false, query
               </div>`;
           })
           .join("")
-      : `<p class="muted">Nenhum produto encontrado na vitrine. Clique em "Sincronizar Vitrine" ou adicione produtos à vitrine da Fran no TikTok Shop.</p>`;
+      : `<p class="muted">Nenhum produto encontrado na vitrine. Clique em "Sincronizar Vitrine".</p>`;
 
     bodyEl.innerHTML = `
       ${currentLinkedHtml}
       ${refVisualHtml}
       <div class="toolbar" style="margin-bottom:12px">
-        <div class="toolbar-filters" style="flex:1">
-          <input type="text" id="creatok-prod-search" value="${esc(query)}" placeholder="Buscar produto na vitrine..." style="min-width:220px" />
+        <div class="toolbar-group" style="flex:1">
+          <input type="text" id="creatok-prod-search" value="${esc(query)}" placeholder="Buscar produto na vitrine..." style="min-width:220px; flex:1" />
           <button class="btn btn-secondary btn-sm" onclick="openCreatokProductModal(${pieceId}, false, document.getElementById('creatok-prod-search').value.trim())">Buscar</button>
         </div>
         <button class="btn btn-secondary btn-sm" onclick="openCreatokProductModal(${pieceId}, true, document.getElementById('creatok-prod-search').value.trim())">Sincronizar Vitrine</button>
       </div>
-      <div class="asset-list" style="max-height:380px">${listHtml}</div>
+      <div class="asset-list">${listHtml}</div>
     `;
   } catch (err) {
     bodyEl.innerHTML = `
       <p class="tag tag-danger">${esc(err.message)}</p>
-      <p class="muted" style="margin-top:10px">Verifique se o <code>@creatok/cli</code> está autenticado na VPS (<code>creatok auth login --no-browser</code>).</p>
+      <p class="muted" style="margin-top:10px">Verifique se o CreatOK está autenticado na VPS.</p>
     `;
   }
 };
@@ -645,7 +728,7 @@ window.unlinkPieceCreatokProduct = async function (pieceId) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ creatok_product_id: "", creatok_product_title: "" }),
     });
-    toast("Vínculo removido. Escolha o produto correto abaixo.");
+    toast("Vínculo removido.");
     await Promise.all([loadPieces(), loadSchedule()]);
     window.openCreatokProductModal(pieceId, false);
   } catch (err) {
@@ -678,7 +761,7 @@ window.openMusicRadar = async function (query = "") {
   const titleEl = document.getElementById("modal-preview-title");
   const bodyEl = document.getElementById("modal-preview-body");
   titleEl.textContent = "Radar de Músicas Virais BR · TikTok Shop";
-  bodyEl.innerHTML = `<p class="muted">Consultando biblioteca oficial do TikTok Shop (CreatOK) e ranking TokChart Brasil...</p>`;
+  bodyEl.innerHTML = `<p class="muted">Consultando biblioteca oficial do TikTok Shop e ranking TokChart Brasil...</p>`;
   openModal("modal-preview");
 
   try {
@@ -693,19 +776,17 @@ window.openMusicRadar = async function (query = "") {
           .map((m) => {
             const title = m.title || m.name || m.music_name || "Faixa TikTok Shop";
             const author = m.author || m.artist || m.singer || "";
-            const mid = m.music_id || m.id || "";
             return `
               <div class="asset-row">
                 <div style="min-width:0; flex:1">
                   <strong>${esc(title)}</strong>
                   ${author ? `<span class="muted" style="margin:0 0 0 6px">· ${esc(author)}</span>` : ""}
-                  ${mid ? `<div class="var-code">ID: ${esc(mid)}</div>` : ""}
                 </div>
                 <span class="tag tag-sage">Oficial Shop</span>
               </div>`;
           })
           .join("")
-      : `<p class="muted">${res.creatok_error ? esc(res.creatok_error) : "Nenhuma música oficial retornada para esta busca."}</p>`;
+      : `<p class="muted">${res.creatok_error ? esc(res.creatok_error) : "Nenhuma faixa encontrada."}</p>`;
 
     const radarHtml = radar.length
       ? radar
@@ -713,83 +794,38 @@ window.openMusicRadar = async function (query = "") {
             (t, idx) => `
           <div class="asset-row">
             <span><strong>#${idx + 1}</strong> ${esc(t.title)}</span>
-            <button class="btn btn-secondary btn-sm" onclick="openMusicRadar(state.radarTracks[${idx}].title)">Buscar na Biblioteca Shop</button>
+            <button class="btn btn-secondary btn-sm" onclick="openMusicRadar(state.radarTracks[${idx}].title)">Buscar no Shop</button>
           </div>`
           )
           .join("")
-      : `<p class="muted">Radar TokChart Brasil temporariamente indisponível.</p>`;
+      : `<p class="muted">Radar TokChart temporariamente indisponível.</p>`;
 
     bodyEl.innerHTML = `
       <p class="muted">
-        Vídeos <strong>visuais (mudos)</strong> recebem música oficial automaticamente pelo CreatOK. Vídeos <strong>falados</strong> mantêm a voz da Fran protegida (sem música por cima).
+        Vídeos <strong>visuais</strong> recebem música oficial automaticamente pelo CreatOK. Vídeos <strong>falados</strong> mantêm a voz da Fran protegida.
       </p>
-      <div class="toolbar" style="margin-bottom:14px">
-        <div class="toolbar-filters" style="flex:1">
-          <input type="text" id="music-radar-search" value="${esc(query)}" placeholder="Buscar música comercial na biblioteca oficial BR..." style="min-width:260px" />
-          <button class="btn btn-primary btn-sm" onclick="openMusicRadar(document.getElementById('music-radar-search').value.trim())">Buscar no TikTok Shop</button>
-          ${query ? `<button class="btn btn-ghost btn-sm" onclick="openMusicRadar('')">Ver em Alta</button>` : ""}
+      <div class="toolbar" style="margin-bottom:12px">
+        <div class="toolbar-group" style="flex:1">
+          <input type="text" id="music-radar-search" value="${esc(query)}" placeholder="Buscar música oficial no TikTok Shop BR..." style="min-width:240px; flex:1" />
+          <button class="btn btn-primary btn-sm" onclick="openMusicRadar(document.getElementById('music-radar-search').value.trim())">Buscar</button>
+          ${query ? `<button class="btn btn-ghost btn-sm" onclick="openMusicRadar('')">Em Alta</button>` : ""}
         </div>
       </div>
-      <h3 class="subsection-title" style="margin-top:6px">Biblioteca Oficial Selecionável (CreatOK TikTok Shop BR)</h3>
-      <div class="asset-list" style="max-height:220px; margin-bottom:16px">${officialHtml}</div>
+      <h3 class="subsection-title" style="margin-top:4px">Biblioteca Oficial TikTok Shop (CreatOK)</h3>
+      <div class="asset-list" style="max-height:210px; margin-bottom:14px">${officialHtml}</div>
       <h3 class="subsection-title">Radar Viral TokChart Brasil (Hoje)</h3>
-      <div class="asset-list" style="max-height:220px">${radarHtml}</div>
+      <div class="asset-list" style="max-height:210px">${radarHtml}</div>
     `;
   } catch (err) {
     bodyEl.innerHTML = `<p class="tag tag-danger">${esc(err.message)}</p>`;
   }
 };
 
-window.toggleVarSelect = function (varId, checked) {
-  if (checked) state.selectedVariations.add(varId);
-  else state.selectedVariations.delete(varId);
-};
-
-window.renderOne = async function (varId, btn) {
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = "Renderizando FFmpeg...";
-  }
-  try {
-    await api(`/api/variations/${varId}/render`, { method: "POST" });
-    toast(`Variação #${varId} renderizada com sucesso!`);
-    await loadVariations();
-  } catch (err) {
-    toast(err.message, true);
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = "Renderizar MP4 Agora";
-    }
-  }
-};
-
-window.openEditVar = function (varId) {
-  const v = state.variations.find((x) => x.id === varId);
-  if (!v) return;
-  const form = document.getElementById("form-edit-var");
-  document.getElementById("edit-var-heading").textContent = `${v.piece_name} · ${v.variation_code}`;
-  form.elements.id.value = v.id;
-  form.elements.title.value = v.title || "";
-  form.elements.format_type.value = v.format_type || "visual_tryon";
-  form.elements.audio_mode.value = v.audio_mode || "mute_for_trending";
-  form.elements.hook_text.value = v.hook_text || "";
-  form.elements.overlay_phrase.value = v.overlay_phrase || "";
-  form.elements.cta_text.value = v.cta_text || "";
-  form.elements.product_search_hint.value = v.product_search_hint || "";
-  form.elements.caption.value = v.caption || "";
-  form.elements.hashtags.value = (v.hashtags || []).join(" ");
-  form.elements.suggested_sounds.value = (v.suggested_sounds || []).join("\n");
-  form.elements.remove_silences.checked = Boolean(v.remove_silences);
-  form.elements.subtitles_enabled.checked = Boolean(v.subtitles_enabled);
-  openModal("modal-edit-var");
-};
-
 window.deliverSlot = async function (slotId, channel, btn) {
   const prevText = btn ? btn.textContent : "";
   if (btn) {
     btn.disabled = true;
-    if (channel === "creatok") btn.textContent = "Agendando...";
+    btn.textContent = channel === "creatok" ? "Enviando..." : "Enviando...";
   }
   try {
     const res = await api("/api/delivery/send", {
@@ -800,11 +836,11 @@ window.deliverSlot = async function (slotId, channel, btn) {
     if (res.errors && res.errors.length) {
       toast(res.errors[0].error, true);
     } else {
-      const msg =
+      toast(
         channel === "creatok"
           ? "Vídeo agendado no TikTok Shop (com carrinho) via CreatOK!"
-          : `Entrega concluída via ${channel}!`;
-      toast(msg);
+          : "Enviado no Telegram!"
+      );
       await Promise.all([loadSchedule(), loadVariations()]);
     }
   } catch (err) {
@@ -817,26 +853,10 @@ window.deliverSlot = async function (slotId, channel, btn) {
   }
 };
 
-window.markSlotPosted = async function (slotId) {
-  const slot = (state.schedule.slots || []).find((s) => s.id === slotId);
-  if (!slot) return;
-  try {
-    await api(`/api/schedule/${slotId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scheduled_at: slot.scheduled_at, status: "posted" }),
-    });
-    toast("Slot marcado como postado!");
-    await Promise.all([loadSchedule(), loadVariations()]);
-  } catch (err) {
-    toast(err.message, true);
-  }
-};
-
 window.unscheduleSlot = async function (slotId) {
   try {
     await api(`/api/schedule/${slotId}`, { method: "DELETE" });
-    toast("Vídeo desagendado do calendário!");
+    toast("Vídeo desagendado!");
     await Promise.all([loadSchedule(), loadVariations()]);
   } catch (err) {
     toast(err.message, true);
@@ -855,85 +875,67 @@ window.deleteMetric = async function (id) {
 
 /* --- Event Wiring --- */
 document.addEventListener("DOMContentLoaded", async () => {
-  // Navigation
+  // Top navigation tabs
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  // Modals close
+  // Close modals via X or Cancel or backdrop click
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
   });
+  document.querySelectorAll(".modal-backdrop").forEach((bg) => {
+    bg.addEventListener("click", (e) => {
+      if (e.target === bg) closeModal(bg.id);
+    });
+  });
 
-  // Sync Drive
-  document.getElementById("btn-sync-drive").addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    btn.textContent = "Sincronizando...";
-    try {
-      const res = await api("/api/drive/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          drive_url: document.getElementById("input-drive-url").value.trim() || null,
-          piece_filter: document.getElementById("input-piece-filter").value.trim() || null,
-          download_files: document.getElementById("chk-download-files").checked,
-          prepare_assets: document.getElementById("chk-prepare-assets").checked,
-        }),
+  // Settings modal
+  document.getElementById("btn-open-settings").addEventListener("click", () => {
+    openModal("modal-settings");
+  });
+
+  // Review status pills
+  document.querySelectorAll("#review-status-pills .seg-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      document.querySelectorAll("#review-status-pills .seg-pill").forEach((p) => {
+        p.classList.toggle("active", p === pill);
       });
-      toast(`Drive sincronizado: ${res.pieces_scanned} peça(s), ${res.assets_added} novo(s) arquivo(s).`);
-      await loadPieces();
-    } catch (err) {
-      toast(err.message, true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Sincronizar Drive";
-    }
+      state.reviewStatusFilter = pill.dataset.status || "";
+      loadVariations();
+    });
   });
 
-  // Import Gemini Neon Plan Modal
-  document.getElementById("btn-open-import-plan").addEventListener("click", () => {
-    openModal("modal-import-plan");
-  });
-
-  document.getElementById("btn-submit-import-plan").addEventListener("click", async () => {
-    const raw = document.getElementById("textarea-plan-json").value.trim();
-    try {
-      const parsed = JSON.parse(raw);
-      const res = await api("/api/variations/import-plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed),
+  // Cart filter pills
+  document.querySelectorAll("#cart-filter-pills .seg-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      document.querySelectorAll("#cart-filter-pills .seg-pill").forEach((p) => {
+        p.classList.toggle("active", p === pill);
       });
-      toast(`Plano Neon importado: ${res.created} criadas, ${res.updated} atualizadas!`);
-      closeModal("modal-import-plan");
-      await Promise.all([loadPieces(), loadVariations()]);
-      switchTab("revisao");
-    } catch (err) {
-      toast(`Erro no JSON: ${err.message}`, true);
-    }
+      state.cartFilter = pill.dataset.cart || "all";
+      renderPieces();
+    });
   });
 
-  // Safe Zone Overlay Toggle
+  // Safe Zone toggle
   document.getElementById("btn-toggle-safezone").addEventListener("click", (e) => {
     const active = document.body.classList.toggle("show-safezone");
-    e.currentTarget.textContent = `Overlay Safe Zone: ${active ? "ON" : "OFF"}`;
+    e.currentTarget.textContent = `Safe Zone: ${active ? "ON" : "OFF"}`;
   });
 
-  // Filters & Select all
+  // Piece filter & select all
   document.getElementById("filter-var-piece").addEventListener("change", loadVariations);
-  document.getElementById("filter-var-status").addEventListener("change", loadVariations);
   document.getElementById("chk-select-all-vars").addEventListener("change", (e) => {
     if (e.target.checked) state.variations.forEach((v) => state.selectedVariations.add(v.id));
     else state.selectedVariations.clear();
     renderVariations();
   });
 
-  // Render batch
+  // Render pending batch
   document.getElementById("btn-render-selected").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
-    btn.textContent = "Renderizando lote...";
+    btn.textContent = "Renderizando...";
     try {
       const ids = state.selectedVariations.size ? Array.from(state.selectedVariations) : null;
       const res = await api("/api/variations/render-batch", {
@@ -941,7 +943,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(ids),
       });
-      toast(`Renderizadas: ${res.rendered_ids.length} · Erros: ${res.errors.length}`);
+      toast(`Renderizados: ${res.rendered_ids.length}${res.errors.length ? ` · Erros: ${res.errors.length}` : ""}`);
       await loadVariations();
     } catch (err) {
       toast(err.message, true);
@@ -951,11 +953,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
-  // Approve & Schedule selected
+  // Approve & schedule selected
   document.getElementById("btn-approve-selected").addEventListener("click", async (e) => {
     const ids = Array.from(state.selectedVariations);
     if (!ids.length) {
-      toast("Selecione ao menos 1 variação renderizada para aprovar.", true);
+      toast("Selecione ao menos 1 vídeo (ou clique em Aprovar direto no card).", true);
       return;
     }
     const btn = e.currentTarget;
@@ -966,8 +968,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ variation_ids: ids, auto_schedule: true }),
       });
-      toast(`Aprovadas: ${res.approved_ids.length} · Agendadas no calendário!`);
+      toast(`${res.approved_ids.length} vídeo(s) aprovados e colocados na Agenda!`);
       state.selectedVariations.clear();
+      document.getElementById("chk-select-all-vars").checked = false;
       await Promise.all([loadVariations(), loadSchedule()]);
       switchTab("calendario");
     } catch (err) {
@@ -981,29 +984,20 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("form-edit-var").addEventListener("submit", async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
-    const submitter = e.submitter;
-    const shouldRerender = submitter && submitter.dataset.rerender === "true";
+    const shouldRerender = e.submitter && e.submitter.dataset.rerender === "true";
     const varId = Number(form.elements.id.value);
     const hashtags = form.elements.hashtags.value
       .split(/\s+/)
       .map((s) => s.trim())
       .filter(Boolean);
-    const sounds = form.elements.suggested_sounds.value
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
 
     const payload = {
-      title: form.elements.title.value.trim(),
-      format_type: form.elements.format_type.value,
       audio_mode: form.elements.audio_mode.value,
       hook_text: form.elements.hook_text.value.trim() || null,
       overlay_phrase: form.elements.overlay_phrase.value.trim() || null,
       cta_text: form.elements.cta_text.value.trim() || null,
-      product_search_hint: form.elements.product_search_hint.value.trim() || null,
       caption: form.elements.caption.value.trim(),
       hashtags,
-      suggested_sounds: sounds,
       remove_silences: form.elements.remove_silences.checked,
       subtitles_enabled: form.elements.subtitles_enabled.checked,
     };
@@ -1015,7 +1009,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         body: JSON.stringify(payload),
       });
       if (shouldRerender) {
-        toast("Salvo! Re-renderizando MP4...");
+        toast("Salvo! Re-renderizando no Estilo D da Fran...");
         await api(`/api/variations/${varId}/render`, { method: "POST" });
         toast("MP4 re-renderizado com sucesso!");
       } else {
@@ -1041,23 +1035,23 @@ document.addEventListener("DOMContentLoaded", async () => {
           reschedule_existing: document.getElementById("sched-reschedule").checked,
         }),
       });
-      toast(`Grade atualizada: ${res.scheduled_count} vídeo(s) agendados!`);
+      toast(`Grade atualizada: ${res.scheduled_count} vídeo(s) na agenda!`);
       await Promise.all([loadSchedule(), loadVariations()]);
     } catch (err) {
       toast(err.message, true);
     }
   });
 
-  // Clear entire calendar schedule
+  // Clear entire schedule
   document.getElementById("btn-clear-schedule").addEventListener("click", async (e) => {
     const total = state.schedule.total_slots || 0;
     if (!total) {
-      toast("O calendário já está vazio.");
+      toast("A agenda já está vazia.");
       return;
     }
     if (
       !confirm(
-        `Desagendar TODOS os ${total} vídeo(s) do calendário?\n\nOs MP4s renderizados NÃO serão apagados — eles voltam para "Pronto p/ Revisão".`
+        `Desagendar TODOS os ${total} vídeo(s) da agenda?\n\nOs MP4s renderizados NÃO serão apagados — eles voltam para "Pronto".`
       )
     ) {
       return;
@@ -1068,9 +1062,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       const res = await api("/api/schedule", { method: "DELETE" });
       const extra =
         res.creatok_jobs_present > 0
-          ? ` (Atenção: ${res.creatok_jobs_present} já tinham sido enviados ao CreatOK — cancele lá se necessário.)`
+          ? ` (${res.creatok_jobs_present} já enviados ao CreatOK precisam ser cancelados lá se desejar.)`
           : "";
-      toast(`Calendário limpo: ${res.cleared_count} vídeo(s) desagendados!${extra}`);
+      toast(`Agenda zerada: ${res.cleared_count} vídeo(s) desagendados!${extra}`);
       await Promise.all([loadSchedule(), loadVariations()]);
     } catch (err) {
       toast(err.message, true);
@@ -1079,30 +1073,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
-  // Sync CreatOK Showcase & Auto-match Pieces
-  document.getElementById("btn-creatok-automatch").addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    btn.textContent = "Sincronizando vitrine...";
-    try {
-      const res = await api("/api/delivery/creatok/products?refresh=true&auto_match=true");
-      const matched = (res.matched_pieces || []).length;
-      toast(`Vitrine sincronizada (${res.count} produtos) · ${matched} peça(s) vinculadas automaticamente!`);
-      await Promise.all([loadPieces(), loadSchedule(), loadDeliveryStatus()]);
-    } catch (err) {
-      toast(err.message, true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Sincronizar Vitrine (CreatOK)";
-    }
-  });
-
-  // Viral Music Radar BR
-  document.getElementById("btn-open-music-radar").addEventListener("click", () => {
-    window.openMusicRadar("");
-  });
-
-  // Bulk schedule all pending slots to TikTok Shop via CreatOK
+  // Bulk schedule to TikTok Shop via CreatOK
   document.getElementById("btn-deliver-creatok-all").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -1118,7 +1089,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (errCount && !okCount) {
         toast(res.errors[0].error, true);
       } else {
-        toast(`CreatOK TikTok Shop: ${okCount} vídeo(s) agendado(s)${errCount ? ` · ${errCount} erro(s)` : ""}!`, errCount > 0 && okCount === 0);
+        toast(`TikTok Shop: ${okCount} agendado(s)${errCount ? ` · ${errCount} erro(s)` : ""}!`);
       }
       await Promise.all([loadSchedule(), loadVariations()]);
     } catch (err) {
@@ -1129,22 +1100,59 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
-  // Export all EDITADOS
-  document.getElementById("btn-deliver-export-all").addEventListener("click", async () => {
+  // Music Radar
+  document.getElementById("btn-open-music-radar").addEventListener("click", () => {
+    window.openMusicRadar("");
+  });
+
+  // Check Drive (1-click using configured Drive folder)
+  document.getElementById("btn-sync-drive").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "Checando Drive...";
     try {
-      const res = await api("/api/delivery/send", {
+      const res = await api("/api/drive/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ channel: "export" }),
+        body: JSON.stringify({
+          drive_url: state.settings.default_drive_folder_url || null,
+          download_files: false,
+          prepare_assets: false,
+        }),
       });
-      toast(`Exportados ${res.delivered.length} vídeo(s) + fichas para data/EDITADOS!`);
-      await loadSchedule();
+      toast(`Drive checado: ${res.pieces_scanned} peça(s), ${res.assets_added} novo(s) arquivo(s).`);
+      await loadPieces();
     } catch (err) {
       toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Checar Drive";
     }
   });
 
-  // Metrics form & CSV upload
+  // Sync CreatOK Showcase & Auto-match
+  document.getElementById("btn-creatok-automatch").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "Sincronizando vitrine...";
+    try {
+      const res = await api("/api/delivery/creatok/products?refresh=true&auto_match=true");
+      const matched = (res.matched_pieces || []).length;
+      toast(`Vitrine sincronizada (${res.count} produtos) · ${matched} peça(s) vinculadas!`);
+      await Promise.all([loadPieces(), loadSchedule(), loadDeliveryStatus()]);
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Sincronizar Vitrine (CreatOK)";
+    }
+  });
+
+  // Metrics modal & CSV upload
+  document.getElementById("btn-open-add-metric").addEventListener("click", () => {
+    openModal("modal-metric");
+  });
+
   document.getElementById("form-metric").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -1152,14 +1160,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       piece_name: fd.get("piece_name"),
       format_type: fd.get("format_type"),
       posted_hour: Number(fd.get("posted_hour")),
-      hook_text: fd.get("hook_text") || null,
       views: Number(fd.get("views") || 0),
       retention_3s_pct: Number(fd.get("retention_3s_pct") || 0),
       product_clicks: Number(fd.get("product_clicks") || 0),
       orders: Number(fd.get("orders") || 0),
       gmv_brl: Number(fd.get("gmv_brl") || 0),
-      commission_brl: Number(fd.get("commission_brl") || 0),
-      sound_used: fd.get("sound_used") || null,
     };
     try {
       await api("/api/analytics/records", {
@@ -1168,7 +1173,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         body: JSON.stringify(body),
       });
       e.currentTarget.reset();
-      toast("Métrica salva e Feedback Loop atualizado para o Gemini Neon!");
+      closeModal("modal-metric");
+      toast("Métrica salva e Feedback Loop atualizado!");
       await loadAnalytics();
     } catch (err) {
       toast(err.message, true);
@@ -1182,7 +1188,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     fd.append("file", file);
     try {
       const res = await api("/api/analytics/import-csv", { method: "POST", body: fd });
-      toast(`CSV importado: ${res.imported} linha(s) adicionadas ao Feedback Loop!`);
+      toast(`CSV importado: ${res.imported} linha(s) adicionadas!`);
       await loadAnalytics();
     } catch (err) {
       toast(err.message, true);
@@ -1191,7 +1197,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
-  // Settings & Docs
+  // Settings form & tools
   document.getElementById("form-settings").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -1204,18 +1210,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         body: JSON.stringify({ values }),
       });
       toast("Configurações salvas!");
+      closeModal("modal-settings");
       await Promise.all([loadSettings(), loadDeliveryStatus()]);
     } catch (err) {
       toast(err.message, true);
     }
-  });
-
-  document.querySelectorAll(".doc-tab").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".doc-tab").forEach((b) => b.classList.toggle("active", b === btn));
-      const key = btn.dataset.doc;
-      document.getElementById("doc-viewer-content").textContent = state.docs[key] || "";
-    });
   });
 
   document.getElementById("btn-detect-creatok").addEventListener("click", async (e) => {
@@ -1224,18 +1223,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       const st = await api("/api/delivery/creatok/status");
       if (!st.cli_installed) {
-        toast("CreatOK CLI ainda não instalado na VPS.", true);
+        toast("CreatOK CLI não instalado na VPS.", true);
       } else if (!st.authenticated) {
-        toast("CreatOK instalado, mas falta rodar: creatok auth login --no-browser na VPS.", true);
+        toast("Rode na VPS: creatok auth login --no-browser", true);
       } else if (st.connection_uid) {
         const form = document.getElementById("form-settings");
         if (form && form.elements.creatok_connection_uid) {
           form.elements.creatok_connection_uid.value = st.connection_uid;
         }
         const acc = (st.connections || [])[0];
-        toast(`Conta CreatOK detectada: ${acc ? acc.name : st.connection_uid} (${st.connections.length} conta(s))!`);
+        toast(`Conta CreatOK conectada: ${acc ? acc.name : st.connection_uid}!`);
       } else {
-        toast("CreatOK autenticado, mas nenhuma conta TikTok Shop conectada no painel web.", true);
+        toast("Nenhuma conta TikTok Shop encontrada no CreatOK.", true);
       }
       await loadDeliveryStatus();
     } catch (err) {
@@ -1249,19 +1248,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.copyText(state.docs.fran || "");
   });
 
-  document.getElementById("btn-connect-tiktok").addEventListener("click", async () => {
-    try {
-      const res = await api("/api/delivery/tiktok/connect");
-      window.open(res.authorize_url, "_blank", "noopener");
-    } catch (err) {
-      toast(err.message, true);
-    }
+  document.getElementById("btn-view-playbook").addEventListener("click", () => {
+    closeModal("modal-settings");
+    document.getElementById("modal-preview-title").textContent = "Playbook TikTok Shop · Estilo D da Fran";
+    document.getElementById("modal-preview-body").innerHTML = `<pre class="doc-viewer">${esc(state.docs.playbook || "")}</pre>`;
+    openModal("modal-preview");
   });
 
   // Initial load
   try {
     await Promise.all([refreshAll(), loadDocs()]);
   } catch (err) {
-    toast(`Erro ao carregar dados iniciais: ${err.message}`, true);
+    toast(`Erro ao carregar painel: ${err.message}`, true);
   }
 });
