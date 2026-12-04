@@ -502,15 +502,27 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "retranscribe":
+            from sqlalchemy import or_
             from app.models import RawAsset
             from app.services.transcriber import serialize_silences, serialize_words, transcribe_video
 
+            # Also include any asset referenced by existing clean_voice variations (auto-recovers if a previous run failed!)
+            voice_asset_ids: set[int] = set()
+            for v in db.query(VideoVariation).filter(VideoVariation.audio_mode == "clean_voice").all():
+                for seg in json.loads(v.segments_json or "[]"):
+                    if "asset_id" in seg:
+                        voice_asset_ids.add(int(seg["asset_id"]))
+
+            speech_cond = RawAsset.has_speech.is_(True)
+            if voice_asset_ids:
+                speech_cond = or_(speech_cond, RawAsset.id.in_(sorted(voice_asset_ids)))
+
             q = db.query(RawAsset).filter(
                 RawAsset.media_type == "video",
-                RawAsset.has_speech.is_(True),
+                RawAsset.has_audio.is_(True),
                 RawAsset.local_path.isnot(None),
+                speech_cond,
             )
-            piece_ids_filter: list[int] | None = None
             if args.piece:
                 matches = db.query(Piece).filter(Piece.name.ilike(f"%{args.piece.strip()}%")).all()
                 piece_ids_filter = [p.id for p in matches]
@@ -520,12 +532,19 @@ def main(argv: list[str] | None = None) -> int:
             updated_assets: list[dict] = []
             retranscribe_errors: list[dict] = []
             touched_piece_ids: set[int] = set()
+            total_targets = len(targets)
 
-            for asset in targets:
+            for idx_t, asset in enumerate(targets, start=1):
                 local = Path(asset.local_path)
                 if not local.exists():
                     continue
                 piece = db.get(Piece, asset.piece_id)
+                p_label = piece.name if piece else f"Peça #{asset.piece_id}"
+                print(
+                    f"[retranscribe {idx_t}/{total_targets}] {p_label} ({asset.filename})...",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 try:
                     tr = transcribe_video(
                         local,
@@ -534,6 +553,9 @@ def main(argv: list[str] | None = None) -> int:
                         enable_whisper=True,
                         context_hint=piece.name if piece else None,
                     )
+                    if tr.whisper_error:
+                        retranscribe_errors.append({"asset_id": asset.id, "error": tr.whisper_error})
+                        continue
                     asset.transcript_text = tr.text
                     asset.words_json = serialize_words(tr.words)
                     asset.silences_json = serialize_silences(tr.silences)
@@ -544,7 +566,7 @@ def main(argv: list[str] | None = None) -> int:
                     updated_assets.append(
                         {
                             "asset_id": asset.id,
-                            "piece_name": piece.name if piece else f"Peça #{asset.piece_id}",
+                            "piece_name": p_label,
                             "filename": asset.filename,
                             "words": len(tr.words),
                         }
@@ -565,6 +587,11 @@ def main(argv: list[str] | None = None) -> int:
                     VideoVariation.audio_mode == "clean_voice",
                 )
                 var_ids = [v.id for v in var_q.order_by(VideoVariation.id.asc()).all()]
+                print(
+                    f"[retranscribe] Re-renderizando {len(var_ids)} vídeo(s) falados com {args.workers} workers...",
+                    file=sys.stderr,
+                    flush=True,
+                )
                 rendered, render_errors = _render_ids_parallel(var_ids, workers=args.workers)
                 out["rendered_count"] = len(rendered)
                 out["rendered"] = rendered

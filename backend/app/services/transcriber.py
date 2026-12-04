@@ -4,9 +4,12 @@ import json
 import logging
 import re
 import subprocess
+import wave
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 from app.config import get_settings
 
@@ -22,6 +25,20 @@ class TranscriptionResult:
     silences: list[dict[str, float]]
     has_speech: bool
     speech_ratio: float
+    whisper_error: str | None = None
+
+
+def _load_pcm_wav_as_float32(wav_path: Path) -> np.ndarray:
+    """
+    Reads a 16kHz mono 16-bit PCM WAV directly into a normalized float32 numpy array.
+    Passing a numpy array to faster-whisper completely bypasses PyAV's av.open(),
+    avoiding PyAV version incompatibilities like `open() got an unexpected keyword argument 'metadata_errors'`.
+    """
+    with wave.open(str(wav_path), "rb") as wf:
+        raw = wf.readframes(wf.getnframes())
+    if not raw:
+        return np.zeros(0, dtype=np.float32)
+    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
 
 def extract_wav(video_path: Path, wav_path: Path) -> bool:
@@ -165,15 +182,17 @@ def transcribe_video(
 
     words: list[dict[str, Any]] = []
     text_parts: list[str] = []
+    whisper_error: str | None = None
 
     if use_whisper:
         try:
             model = _get_whisper_model()
+            audio_np = _load_pcm_wav_as_float32(wav_path)
             prompt = FRAN_FASHION_WHISPER_PROMPT
             if context_hint and context_hint.strip():
                 prompt = f"{prompt} Peça mostrada neste vídeo: {context_hint.strip()}."
             segments, _info = model.transcribe(
-                str(wav_path),
+                audio_np,
                 language=settings.whisper_language,
                 initial_prompt=prompt,
                 vad_filter=True,
@@ -197,6 +216,7 @@ def transcribe_video(
                             }
                         )
         except Exception as exc:  # noqa: BLE001
+            whisper_error = str(exc)
             logger.warning("faster-whisper indisponível (%s) — usando detecção de silêncio.", exc)
 
     full_text = " ".join(text_parts).strip()
@@ -216,6 +236,7 @@ def transcribe_video(
         silences=silences,
         has_speech=has_speech,
         speech_ratio=speech_ratio,
+        whisper_error=whisper_error,
     )
 
 
