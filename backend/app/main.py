@@ -129,6 +129,15 @@ async def optional_basic_auth(request: Request, call_next):
         content="Autenticação necessária.",
     )
 
+@app.middleware("http")
+async def no_cache_frontend(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
 app.include_router(drive.router)
 app.include_router(pieces.router)
 app.include_router(variations.router)
@@ -155,4 +164,7 @@ if FRONTEND_DIR.exists():
 
     @app.get("/")
     def serve_index():
-        return FileResponse(str(FRONTEND_DIR / "index.html"))
+        return FileResponse(
+            str(FRONTEND_DIR / "index.html"),
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+        )
