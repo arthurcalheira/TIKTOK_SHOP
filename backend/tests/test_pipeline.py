@@ -718,6 +718,15 @@ def test_creatok_publish_end_to_end_mocked(db_session, tmp_path: Path, monkeypat
         mus = client.get("/api/delivery/creatok/music").json()
         assert len(mus["official_selectable_music"]) == 1
         assert mus["tokchart_brazil_radar"][0]["title"] == "Hit Viral BR"
+
+        # Clear entire calendar and ensure slot is removed while rendered variation resets to ready
+        clr = client.delete("/api/schedule")
+        assert clr.status_code == 200
+        assert clr.json()["cleared_count"] == 1
+        assert client.get("/api/schedule").json()["total_slots"] == 0
+        db_session.refresh(var)
+        assert var.status == "ready"
+        assert var.render_path == str(mp4_path)
     finally:
         app.dependency_overrides.clear()
 

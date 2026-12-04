@@ -385,6 +385,7 @@ function renderSchedule() {
                 <button class="btn btn-secondary btn-sm" onclick="viewPostingSheet(${s.variation_id})">Ficha 20s</button>
                 <button class="btn btn-secondary btn-sm" onclick="deliverSlot(${s.id}, 'telegram', this)">Telegram</button>
                 <button class="btn btn-ghost btn-sm" onclick="markSlotPosted(${s.id})">Marcar Postado</button>
+                <button class="btn btn-ghost btn-sm" onclick="unscheduleSlot(${s.id})">Desagendar</button>
               </div>
             </div>`;
         })
@@ -834,6 +835,16 @@ window.markSlotPosted = async function (slotId) {
   }
 };
 
+window.unscheduleSlot = async function (slotId) {
+  try {
+    await api(`/api/schedule/${slotId}`, { method: "DELETE" });
+    toast("Vídeo desagendado do calendário!");
+    await Promise.all([loadSchedule(), loadVariations()]);
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+
 window.deleteMetric = async function (id) {
   try {
     await api(`/api/analytics/records/${id}`, { method: "DELETE" });
@@ -1052,6 +1063,37 @@ document.addEventListener("DOMContentLoaded", async () => {
       await Promise.all([loadSchedule(), loadVariations()]);
     } catch (err) {
       toast(err.message, true);
+    }
+  });
+
+  // Clear entire calendar schedule
+  document.getElementById("btn-clear-schedule").addEventListener("click", async (e) => {
+    const total = state.schedule.total_slots || 0;
+    if (!total) {
+      toast("O calendário já está vazio.");
+      return;
+    }
+    if (
+      !confirm(
+        `Desagendar TODOS os ${total} vídeo(s) do calendário?\n\nOs MP4s renderizados NÃO serão apagados — eles voltam para "Pronto p/ Revisão".`
+      )
+    ) {
+      return;
+    }
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await api("/api/schedule", { method: "DELETE" });
+      const extra =
+        res.creatok_jobs_present > 0
+          ? ` (Atenção: ${res.creatok_jobs_present} já tinham sido enviados ao CreatOK — cancele lá se necessário.)`
+          : "";
+      toast(`Calendário limpo: ${res.cleared_count} vídeo(s) desagendados!${extra}`);
+      await Promise.all([loadSchedule(), loadVariations()]);
+    } catch (err) {
+      toast(err.message, true);
+    } finally {
+      btn.disabled = false;
     }
   });
 

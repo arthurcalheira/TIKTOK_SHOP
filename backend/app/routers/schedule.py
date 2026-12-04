@@ -117,14 +117,37 @@ def reschedule_slot(slot_id: int, body: SlotRescheduleRequest, db: Session = Dep
     return _serialize_slot(slot, db)
 
 
+@router.delete("")
+def clear_schedule(include_posted: bool = True, db: Session = Depends(get_db)):
+    """Unschedules all slots in the calendar without deleting any rendered videos or variations."""
+    q = db.query(ScheduleSlot)
+    if not include_posted:
+        q = q.filter(ScheduleSlot.status != "posted")
+    slots = q.all()
+
+    removed = 0
+    creatok_jobs = 0
+    for slot in slots:
+        if slot.creatok_job_id:
+            creatok_jobs += 1
+        var = db.get(VideoVariation, slot.variation_id)
+        if var and var.status in ("scheduled", "delivered", "approved", "posted"):
+            var.status = "ready" if var.render_path else "planned"
+        db.delete(slot)
+        removed += 1
+
+    db.commit()
+    return {"cleared_count": removed, "creatok_jobs_present": creatok_jobs}
+
+
 @router.delete("/{slot_id}")
 def delete_slot(slot_id: int, db: Session = Depends(get_db)):
     slot = db.get(ScheduleSlot, slot_id)
     if slot is None:
         raise HTTPException(status_code=404, detail="Slot não encontrado.")
     var = db.get(VideoVariation, slot.variation_id)
-    if var and var.status == "scheduled":
-        var.status = "approved"
+    if var and var.status in ("scheduled", "delivered"):
+        var.status = "ready" if var.render_path else "planned"
     db.delete(slot)
     db.commit()
     return {"deleted": slot_id}

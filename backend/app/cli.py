@@ -135,11 +135,12 @@ def main(argv: list[str] | None = None) -> int:
     p_ren.add_argument("--workers", type=int, default=2, help="Renderizações paralelas (padrão 2)")
 
     # schedule
-    p_sch = sub.add_parser("schedule", help="Gera grade do Calendário Inteligente (4–6/dia)")
+    p_sch = sub.add_parser("schedule", help="Gera ou limpa a grade do Calendário Inteligente (4–6/dia)")
     p_sch.add_argument("--posts-per-day", type=int, default=None)
     p_sch.add_argument("--min-gap-hours", type=int, default=None)
     p_sch.add_argument("--start-date", default=None, help="YYYY-MM-DD")
     p_sch.add_argument("--reschedule", action="store_true")
+    p_sch.add_argument("--clear", action="store_true", help="Desagenda TODOS os slots do calendário sem apagar vídeos")
 
     # deliver
     p_del = sub.add_parser("deliver", help="Entrega/agenda vídeos via Export EDITADOS, Telegram, TikTok Rascunhos ou CreatOK Shop")
@@ -307,6 +308,21 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "schedule":
+            if args.clear:
+                slots = db.query(ScheduleSlot).all()
+                removed = 0
+                creatok_jobs = 0
+                for sl in slots:
+                    if sl.creatok_job_id:
+                        creatok_jobs += 1
+                    var = db.get(VideoVariation, sl.variation_id)
+                    if var and var.status in ("scheduled", "delivered", "approved", "posted"):
+                        var.status = "ready" if var.render_path else "planned"
+                    db.delete(sl)
+                    removed += 1
+                db.commit()
+                _print_json({"cleared_count": removed, "creatok_jobs_present": creatok_jobs})
+                return 0
             res = generate_smart_schedule(
                 db,
                 posts_per_day=args.posts_per_day,
