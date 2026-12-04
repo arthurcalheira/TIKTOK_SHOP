@@ -25,6 +25,14 @@ def serialize_variation(v: VideoVariation, db: Session) -> dict:
         .order_by(ScheduleSlot.scheduled_at.asc())
         .first()
     )
+    selected_music = json.loads(v.creatok_music_json) if v.creatok_music_json else None
+    selected_music_title = None
+    if isinstance(selected_music, dict):
+        selected_music_title = (
+            selected_music.get("title")
+            or selected_music.get("name")
+            or selected_music.get("music_name")
+        )
     return {
         "id": v.id,
         "piece_id": v.piece_id,
@@ -45,6 +53,8 @@ def serialize_variation(v: VideoVariation, db: Session) -> dict:
         "hashtags": json.loads(v.hashtags_json or "[]"),
         "product_search_hint": v.product_search_hint or (piece.name if piece else ""),
         "suggested_sounds": json.loads(v.suggested_sounds_json or "[]"),
+        "selected_music": selected_music,
+        "selected_music_title": selected_music_title,
         "segments": json.loads(v.segments_json or "[]"),
         "creative_notes": v.creative_notes,
         "generated_by": v.generated_by,
@@ -102,6 +112,9 @@ def update_variation(
         v.hashtags_json = json.dumps(updates.pop("hashtags") or [], ensure_ascii=False)
     if "suggested_sounds" in updates:
         v.suggested_sounds_json = json.dumps(updates.pop("suggested_sounds") or [], ensure_ascii=False)
+    if "selected_music" in updates:
+        sel = updates.pop("selected_music")
+        v.creatok_music_json = json.dumps(sel, ensure_ascii=False) if sel else None
     if "segments" in updates:
         segs = [s.model_dump() if hasattr(s, "model_dump") else s for s in (updates.pop("segments") or [])]
         v.segments_json = json.dumps(segs, ensure_ascii=False)

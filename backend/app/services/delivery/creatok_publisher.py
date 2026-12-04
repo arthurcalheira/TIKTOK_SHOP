@@ -461,7 +461,7 @@ def get_trending_and_searchable_music(
                             "--connection",
                             uid,
                             "--query",
-                            "pop",
+                            "aesthetic",
                             "--region",
                             "BR",
                             "--page-size",
@@ -651,8 +651,16 @@ def publish_variation_via_creatok(
     if not ptitle:
         ptitle = piece.product_hint or piece.name
 
-    # Auto-pick official music for muted visual videos if enabled & none explicitly provided
+    # Prefer user-chosen music on the variation; otherwise auto-pick official music for muted visual videos
     music_obj = selected_music
+    if music_obj is None and variation.audio_mode != "clean_voice" and variation.creatok_music_json:
+        try:
+            saved_m = json.loads(variation.creatok_music_json)
+            if isinstance(saved_m, dict) and saved_m:
+                music_obj = saved_m
+        except Exception:  # noqa: BLE001
+            pass
+
     auto_music = get_runtime_setting(
         db, "creatok_auto_music_visuals", str(get_settings().creatok_auto_music_visuals)
     ).lower() in ("1", "true", "yes")

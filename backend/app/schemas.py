@@ -104,6 +104,7 @@ class VariationUpdateRequest(BaseModel):
     hashtags: list[str] | None = None
     product_search_hint: str | None = None
     suggested_sounds: list[str] | None = None
+    selected_music: dict | None = None
     segments: list[SegmentSpec] | None = None
     status: str | None = None
 

@@ -48,6 +48,9 @@ def init_db(target_engine=None) -> None:
             ("creatok_job_id", "VARCHAR(128)"),
             ("creatok_music_title", "VARCHAR(255)"),
         ],
+        "video_variations": [
+            ("creatok_music_json", "TEXT"),
+        ],
     }
     with eng.begin() as conn:
         for table, cols in migrations.items():

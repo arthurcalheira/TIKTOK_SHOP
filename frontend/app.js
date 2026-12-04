@@ -15,7 +15,9 @@ const state = {
   reviewStatusFilter: "",
   cartFilter: "all",
   creatokProducts: [],
+  officialMusicTracks: [],
   radarTracks: [],
+  activeMusicAudio: null,
 };
 
 const FORMAT_LABELS = {
@@ -79,7 +81,26 @@ function openModal(id) {
   document.getElementById(id).classList.remove("hidden");
 }
 
+function stopMusicPreview() {
+  if (state.activeMusicAudio) {
+    try {
+      state.activeMusicAudio.pause();
+      state.activeMusicAudio.src = "";
+    } catch {
+      // ignore
+    }
+    state.activeMusicAudio = null;
+  }
+  document.querySelectorAll(".btn-music-play.playing").forEach((b) => {
+    b.classList.remove("playing");
+    b.textContent = "▶ Ouvir";
+  });
+}
+
 function closeModal(id) {
+  if (id === "modal-preview") {
+    stopMusicPreview();
+  }
   if (id === "modal-edit-var") {
     const vid = document.getElementById("edit-var-video");
     if (vid) {
@@ -346,7 +367,15 @@ function renderVariations() {
           <div class="var-body">
             <div class="var-meta-tags">
               <span class="tag tag-accent">${esc(fmt)}</span>
-              <span class="tag">${v.audio_mode === "clean_voice" ? "Voz limpa" : "Música Shop"}</span>
+              ${
+                v.audio_mode === "clean_voice"
+                  ? `<span class="tag">Voz limpa</span>`
+                  : `<button type="button" class="tag ${v.selected_music_title ? "tag-sage" : "tag-amber"}" style="border:none; cursor:pointer" onclick="openMusicRadar('', ${v.id})" title="Ouvir e escolher a música oficial do TikTok Shop">${
+                      v.selected_music_title
+                        ? `♪ ${esc(v.selected_music_title.slice(0, 26))}`
+                        : `♪ Escolher música`
+                    }</button>`
+              }
             </div>
             ${v.hook_text ? `<p class="var-hook">${esc(v.hook_text.replace(/\|/g, " · "))}</p>` : ""}
             ${v.caption ? `<p class="var-caption">${esc(v.caption)}</p>` : ""}
@@ -387,10 +416,14 @@ function renderSchedule() {
           const cartLabel = s.creatok_product_title || "Sem carrinho vinculado";
           const sentToCreatok = Boolean(s.creatok_job_id || s.status === "scheduled_creatok");
           const musicTxt = s.creatok_music_title
-            ? ` · Música: ${s.creatok_music_title}`
+            ? ` · ♪ ${s.creatok_music_title}`
             : s.audio_mode === "clean_voice"
               ? " · Voz limpa"
               : " · Música auto";
+          const musicBtn =
+            s.audio_mode !== "clean_voice" && !sentToCreatok
+              ? `<button class="btn btn-secondary btn-sm" onclick="openMusicRadar('', ${s.variation_id})">Música</button>`
+              : "";
           const thumbHtml = s.thumb_url
             ? `<img class="slot-thumb" src="${esc(s.thumb_url)}" alt="${esc(s.piece_name)}" />`
             : `<div class="slot-thumb"></div>`;
@@ -413,6 +446,7 @@ function renderSchedule() {
                 </div>
               </div>
               <div class="slot-actions">
+                ${musicBtn}
                 <button class="btn ${sentToCreatok ? "btn-secondary" : "btn-primary"} btn-sm" onclick="deliverSlot(${s.id}, 'creatok', this)">${sentToCreatok ? "Reenviar Shop" : "TikTok Shop"}</button>
                 <button class="btn btn-secondary btn-sm" onclick="deliverSlot(${s.id}, 'telegram', this)">Telegram</button>
                 <button class="btn btn-ghost btn-sm" onclick="unscheduleSlot(${s.id})">Desagendar</button>
@@ -879,64 +913,139 @@ window.linkPieceToCreatokProduct = async function (pieceId, productIndex) {
   }
 };
 
-window.openMusicRadar = async function (query = "") {
+window.toggleMusicPreview = function (trackIdx, btn) {
+  const track = (state.officialMusicTracks || [])[trackIdx];
+  const url = track && (track.play_url || track.preview_url || track.audio_url);
+  if (!url) {
+    toast("Esta faixa não possui áudio de preview disponível.", true);
+    return;
+  }
+  const wasPlaying = btn.classList.contains("playing");
+  stopMusicPreview();
+  if (wasPlaying) return;
+
+  const audio = new Audio(url);
+  state.activeMusicAudio = audio;
+  btn.classList.add("playing");
+  btn.textContent = "⏹ Parar";
+  audio.addEventListener("ended", () => {
+    btn.classList.remove("playing");
+    btn.textContent = "▶ Ouvir";
+    if (state.activeMusicAudio === audio) state.activeMusicAudio = null;
+  });
+  audio.addEventListener("error", () => {
+    btn.classList.remove("playing");
+    btn.textContent = "▶ Ouvir";
+    toast("Não foi possível reproduzir o preview desta faixa.", true);
+  });
+  audio.play().catch(() => {
+    btn.classList.remove("playing");
+    btn.textContent = "▶ Ouvir";
+  });
+};
+
+window.selectVariationMusic = async function (variationId, trackIdx) {
+  const track = trackIdx === null ? null : (state.officialMusicTracks || [])[trackIdx];
+  if (trackIdx !== null && !track) return;
+  try {
+    await api(`/api/variations/${variationId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ selected_music: track }),
+    });
+    stopMusicPreview();
+    toast(
+      track
+        ? `Música escolhida: ${track.title || track.name || "Faixa TikTok Shop"}`
+        : "Música removida (voltará ao automático)."
+    );
+    closeModal("modal-preview");
+    await Promise.all([loadVariations(), loadSchedule()]);
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+
+window.openMusicRadar = async function (query = "", targetVariationId = null) {
+  stopMusicPreview();
+  const varId = targetVariationId ? Number(targetVariationId) : null;
+  const targetVar = varId ? state.variations.find((x) => x.id === varId) : null;
   const titleEl = document.getElementById("modal-preview-title");
   const bodyEl = document.getElementById("modal-preview-body");
-  titleEl.textContent = "Radar de Músicas Virais BR · TikTok Shop";
-  bodyEl.innerHTML = `<p class="muted">Consultando biblioteca oficial do TikTok Shop e ranking TokChart Brasil...</p>`;
+  titleEl.textContent = varId
+    ? `Escolher Música · ${targetVar ? `${targetVar.piece_name} (${targetVar.variation_code})` : `Vídeo #${varId}`}`
+    : "Biblioteca de Músicas · TikTok Shop BR";
+  bodyEl.innerHTML = `<p class="muted">Buscando músicas oficiais do TikTok Shop Brasil...</p>`;
   openModal("modal-preview");
 
   try {
     const qs = query ? `?query=${encodeURIComponent(query)}` : "";
     const res = await api(`/api/delivery/creatok/music${qs}`);
     const official = res.official_selectable_music || [];
-    const radar = res.tokchart_brazil_radar || [];
-    state.radarTracks = radar;
+    state.officialMusicTracks = official;
+
+    const currentChosenHtml =
+      targetVar && targetVar.selected_music_title
+        ? `<div class="asset-row" style="margin-bottom:12px; background:var(--sage-soft); border:1px solid var(--sage)">
+             <div style="min-width:0; flex:1">
+               <span class="tag tag-sage">Música escolhida</span>
+               <strong style="display:block; margin-top:4px">♪ ${esc(targetVar.selected_music_title)}</strong>
+             </div>
+             <button class="btn btn-ghost btn-sm" onclick="selectVariationMusic(${varId}, null)">Remover</button>
+           </div>`
+        : "";
+
+    const vibes = ["aesthetic", "bossa nova", "mpb", "acoustic", "chill", "fashion", "pop"];
+    const varArg = varId ? `, ${varId}` : "";
+    const vibePillsHtml = vibes
+      .map(
+        (v) =>
+          `<button type="button" class="seg-pill ${query.toLowerCase() === v ? "active" : ""}" onclick="openMusicRadar('${v}'${varArg})">${esc(v)}</button>`
+      )
+      .join("");
 
     const officialHtml = official.length
       ? official
-          .map((m) => {
+          .map((m, idx) => {
             const title = m.title || m.name || m.music_name || "Faixa TikTok Shop";
             const author = m.author || m.artist || m.singer || "";
+            const dur = m.duration ? `${m.duration}s` : "";
+            const cover = m.cover_url
+              ? `<img src="${esc(m.cover_url)}" alt="${esc(title)}" style="width:44px; height:44px; object-fit:cover; border-radius:8px; border:1px solid var(--border); flex-shrink:0" />`
+              : `<div style="width:44px; height:44px; border-radius:8px; background:var(--surface-hover); display:grid; place-items:center; flex-shrink:0">♪</div>`;
+            const playBtn = m.play_url
+              ? `<button type="button" class="btn btn-secondary btn-sm btn-music-play" onclick="toggleMusicPreview(${idx}, this)">▶ Ouvir</button>`
+              : "";
+            const pickBtn = varId
+              ? `<button type="button" class="btn btn-primary btn-sm" onclick="selectVariationMusic(${varId}, ${idx})">Escolher</button>`
+              : `<span class="tag tag-sage">Oficial Shop</span>`;
+            const metaLine = [author, dur].filter(Boolean).join(" · ");
             return `
-              <div class="asset-row">
+              <div class="asset-row" style="gap:10px; padding:9px 10px">
+                ${cover}
                 <div style="min-width:0; flex:1">
-                  <strong>${esc(title)}</strong>
-                  ${author ? `<span class="muted" style="margin:0 0 0 6px">· ${esc(author)}</span>` : ""}
+                  <strong style="display:block; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">${esc(title)}</strong>
+                  ${metaLine ? `<span class="var-code">${esc(metaLine)}</span>` : ""}
                 </div>
-                <span class="tag tag-sage">Oficial Shop</span>
+                <div style="display:flex; gap:6px; align-items:center; flex-shrink:0">
+                  ${playBtn}
+                  ${pickBtn}
+                </div>
               </div>`;
           })
           .join("")
-      : `<p class="muted">${res.creatok_error ? esc(res.creatok_error) : "Nenhuma faixa encontrada."}</p>`;
-
-    const radarHtml = radar.length
-      ? radar
-          .map(
-            (t, idx) => `
-          <div class="asset-row">
-            <span><strong>#${idx + 1}</strong> ${esc(t.title)}</span>
-            <button class="btn btn-secondary btn-sm" onclick="openMusicRadar(state.radarTracks[${idx}].title)">Buscar no Shop</button>
-          </div>`
-          )
-          .join("")
-      : `<p class="muted">Radar TokChart temporariamente indisponível.</p>`;
+      : `<p class="muted">${res.creatok_error ? esc(res.creatok_error) : "Nenhuma faixa encontrada para essa busca."}</p>`;
 
     bodyEl.innerHTML = `
-      <p class="muted">
-        Vídeos <strong>visuais</strong> recebem música oficial automaticamente pelo CreatOK. Vídeos <strong>falados</strong> mantêm a voz da Fran protegida.
-      </p>
-      <div class="toolbar" style="margin-bottom:12px">
+      ${currentChosenHtml}
+      <div class="toolbar" style="margin-bottom:10px">
         <div class="toolbar-group" style="flex:1">
-          <input type="text" id="music-radar-search" value="${esc(query)}" placeholder="Buscar música oficial no TikTok Shop BR..." style="min-width:240px; flex:1" />
-          <button class="btn btn-primary btn-sm" onclick="openMusicRadar(document.getElementById('music-radar-search').value.trim())">Buscar</button>
-          ${query ? `<button class="btn btn-ghost btn-sm" onclick="openMusicRadar('')">Em Alta</button>` : ""}
+          <input type="text" id="music-radar-search" value="${esc(query)}" placeholder="Digite um estilo, artista ou música (ex: bossa nova, mpb, chill)..." style="min-width:240px; flex:1" onkeydown="if(event.key==='Enter'){event.preventDefault();openMusicRadar(this.value.trim()${varArg});}" />
+          <button class="btn btn-primary btn-sm" onclick="openMusicRadar(document.getElementById('music-radar-search').value.trim()${varArg})">Buscar</button>
         </div>
       </div>
-      <h3 class="subsection-title" style="margin-top:4px">Biblioteca Oficial TikTok Shop (CreatOK)</h3>
-      <div class="asset-list" style="max-height:210px; margin-bottom:14px">${officialHtml}</div>
-      <h3 class="subsection-title">Radar Viral TokChart Brasil (Hoje)</h3>
-      <div class="asset-list" style="max-height:210px">${radarHtml}</div>
+      <div class="segmented" style="margin-bottom:12px; flex-wrap:wrap">${vibePillsHtml}</div>
+      <div class="asset-list" style="max-height:380px">${officialHtml}</div>
     `;
   } catch (err) {
     bodyEl.innerHTML = `<p class="tag tag-danger">${esc(err.message)}</p>`;

@@ -105,6 +105,7 @@ class VideoVariation(Base):
     hashtags_json: Mapped[str] = mapped_column(Text, default="[]")
     product_search_hint: Mapped[str | None] = mapped_column(String(255), nullable=True)
     suggested_sounds_json: Mapped[str] = mapped_column(Text, default="[]")
+    creatok_music_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     segments_json: Mapped[str] = mapped_column(Text, default="[]")
     creative_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     generated_by: Mapped[str] = mapped_column(String(64), default="gemini-neon-antigravity")
