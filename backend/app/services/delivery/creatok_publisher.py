@@ -541,6 +541,70 @@ def build_creatok_shop_envelope(
     return envelope
 
 
+def _extract_creatok_video_asset(asset_res: dict[str, Any], local_path: Path) -> dict[str, Any]:
+    """
+    Normalizes the output of `creatok assets create` into the exact snake_case video Asset JSON
+    required by `creatok publish video prepare` (requires object_key, file_size, and file_name).
+    """
+    candidates: list[dict[str, Any]] = []
+
+    def _walk(obj: Any) -> None:
+        if isinstance(obj, dict):
+            candidates.append(obj)
+            for v in obj.values():
+                _walk(v)
+        elif isinstance(obj, list):
+            for item in obj:
+                _walk(item)
+
+    _walk(asset_res)
+
+    chosen: dict[str, Any] = {}
+    for d in candidates:
+        if d.get("object_key") or d.get("objectKey") or d.get("oss_key"):
+            chosen = dict(d)
+            break
+
+    if not chosen:
+        data = asset_res.get("data")
+        if isinstance(data, dict):
+            chosen = dict(data.get("asset") if isinstance(data.get("asset"), dict) else data)
+        else:
+            chosen = dict(asset_res)
+
+    object_key = (
+        chosen.get("object_key")
+        or chosen.get("objectKey")
+        or chosen.get("oss_key")
+        or chosen.get("key")
+    )
+    if not object_key:
+        for d in candidates:
+            object_key = d.get("object_key") or d.get("objectKey") or d.get("oss_key")
+            if object_key:
+                break
+
+    if not object_key:
+        raise RuntimeError(
+            "CreatOK assets create não retornou object_key. Resposta recebida: "
+            f"{json.dumps(asset_res, ensure_ascii=False)[:450]}"
+        )
+
+    file_size = chosen.get("file_size") or chosen.get("fileSize") or chosen.get("size")
+    file_name = (
+        chosen.get("file_name")
+        or chosen.get("fileName")
+        or chosen.get("filename")
+        or chosen.get("name")
+    )
+
+    normalized = dict(chosen)
+    normalized["object_key"] = str(object_key)
+    normalized["file_size"] = int(file_size) if file_size else int(local_path.stat().st_size)
+    normalized["file_name"] = str(file_name or local_path.name)
+    return normalized
+
+
 def publish_variation_via_creatok(
     db: Session,
     variation: VideoVariation,
@@ -582,12 +646,12 @@ def publish_variation_via_creatok(
         else:
             raise RuntimeError(
                 f"Peça '{piece.name}' ainda não está vinculada a um produto do carrinho no CreatOK. "
-                "Clique em 'Vincular Produto (CreatOK)' na aba Acervo ou informe product_id."
+                "Clique em 'Vincular Carrinho' na aba Carrinhos ou informe product_id."
             )
     if not ptitle:
         ptitle = piece.product_hint or piece.name
 
-    # Auto-pick official trending music for muted visual videos if enabled & none explicitly provided
+    # Auto-pick official music for muted visual videos if enabled & none explicitly provided
     music_obj = selected_music
     auto_music = get_runtime_setting(
         db, "creatok_auto_music_visuals", str(get_settings().creatok_auto_music_visuals)
@@ -597,8 +661,14 @@ def publish_variation_via_creatok(
             m_res = get_trending_and_searchable_music(db, connection_uid=uid)
             official = m_res.get("official_selectable_music") or []
             if official:
-                # Rotate across trending tracks by variation id so videos don't all reuse track #0
-                music_obj = official[variation.id % min(len(official), 10)]
+                # Prefer full songs (>= 20s, not short 'original sound' clips) when available
+                good = [
+                    m for m in official
+                    if int(float(m.get("duration") or 30)) >= 20
+                    and "original sound" not in str(m.get("title") or "").lower()
+                ]
+                pool = good or official
+                music_obj = pool[variation.id % min(len(pool), 10)]
         except Exception as exc:  # noqa: BLE001
             logger.warning("Não foi possível buscar música oficial no CreatOK: %s", exc)
 
@@ -609,6 +679,7 @@ def publish_variation_via_creatok(
         full_caption = f"{full_caption}\n\n{' '.join(hashtags)}".strip()
 
     op_prefix = f"fran-v{variation.id}-{int(time.time())}"
+    local_mp4 = Path(variation.render_path).resolve()
 
     # Step 1: Create formal video Asset in CreatOK
     asset_res = _run_creatok(
@@ -618,13 +689,13 @@ def publish_variation_via_creatok(
             "--type",
             "video",
             "--file",
-            str(Path(variation.render_path).resolve()),
+            str(local_mp4),
             "--purpose",
             "tiktok_shop_publish",
         ],
         timeout_sec=300,
     )
-    asset_payload = (asset_res.get("data") or {}).get("asset") or asset_res.get("data") or asset_res
+    asset_payload = _extract_creatok_video_asset(asset_res, local_mp4)
 
     with tempfile.TemporaryDirectory(prefix="creatok_pub_") as tmp_dir:
         tmp = Path(tmp_dir)

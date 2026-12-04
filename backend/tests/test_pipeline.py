@@ -671,8 +671,13 @@ def test_creatok_publish_end_to_end_mocked(db_session, tmp_path: Path, monkeypat
                 "data": {"items": [{"music_id": "m_99", "title": "Aesthetic Fashion BR"}]},
             }
         if cmd_key == "assets create --type":
-            return {"ok": True, "data": {"asset": {"asset_id": "ast_123"}}}
+            return {"ok": True, "data": {"file": {"objectKey": "oss/fran/video_123.mp4"}}}
         if cmd_key == "publish video prepare":
+            file_idx = args.index("--file") + 1
+            prep_payload = json.loads(Path(args[file_idx]).read_text(encoding="utf-8"))
+            assert prep_payload["object_key"] == "oss/fran/video_123.mp4"
+            assert int(prep_payload["file_size"]) > 0
+            assert prep_payload["file_name"].endswith(".mp4")
             return {"ok": True, "data": {"file_id": "vid_file_777", "file_kind": "video_file"}}
         if cmd_key == "publish job submit":
             file_idx = args.index("--file") + 1
