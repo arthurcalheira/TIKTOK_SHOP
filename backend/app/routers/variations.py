@@ -177,11 +177,24 @@ def delete_variation(variation_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/api/media/render/{variation_id}")
-def serve_rendered_video(variation_id: int, db: Session = Depends(get_db)):
+def serve_rendered_video(
+    variation_id: int,
+    download: bool = False,
+    db: Session = Depends(get_db),
+):
     v = db.get(VideoVariation, variation_id)
     if not v or not v.render_path or not Path(v.render_path).exists():
         raise HTTPException(status_code=404, detail="Vídeo renderizado não encontrado.")
-    return FileResponse(v.render_path, media_type="video/mp4", filename=Path(v.render_path).name)
+    if download:
+        return FileResponse(v.render_path, media_type="video/mp4", filename=Path(v.render_path).name)
+    return FileResponse(
+        v.render_path,
+        media_type="video/mp4",
+        headers={
+            "Content-Disposition": "inline",
+            "Cache-Control": "private, max-age=3600",
+        },
+    )
 
 
 @router.get("/api/media/thumb/{variation_id}")
@@ -189,7 +202,11 @@ def serve_thumbnail(variation_id: int, db: Session = Depends(get_db)):
     v = db.get(VideoVariation, variation_id)
     if not v or not v.thumb_path or not Path(v.thumb_path).exists():
         raise HTTPException(status_code=404, detail="Thumbnail não encontrada.")
-    return FileResponse(v.thumb_path, media_type="image/jpeg")
+    return FileResponse(
+        v.thumb_path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @router.get("/api/media/storyboard/{asset_id}")
@@ -197,4 +214,8 @@ def serve_storyboard(asset_id: int, db: Session = Depends(get_db)):
     a = db.get(RawAsset, asset_id)
     if not a or not a.storyboard_path or not Path(a.storyboard_path).exists():
         raise HTTPException(status_code=404, detail="Storyboard não encontrado.")
-    return FileResponse(a.storyboard_path, media_type="image/jpeg")
+    return FileResponse(
+        a.storyboard_path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )

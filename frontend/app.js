@@ -149,7 +149,7 @@ async function loadPieces() {
   }
   populatePieceFilter();
   renderPieces();
-  renderVariations();
+  if (state.variations.length) renderVariations();
   renderAttentionBar();
 }
 
@@ -285,8 +285,15 @@ function renderVariations() {
         ? piece.creatok_product_title || piece.creatok_product_id
         : "Sem carrinho vinculado";
 
+      const cacheBust = encodeURIComponent(v.updated_at || "");
+      const videoSrc = v.video_url ? `${v.video_url}?t=${cacheBust}` : "";
+      const thumbSrc = v.thumb_url ? `${v.thumb_url}?t=${cacheBust}` : "";
+
       const previewInner = v.video_url
-        ? `<video src="${esc(v.video_url)}?t=${encodeURIComponent(v.updated_at || "")}" poster="${esc(v.thumb_url || "")}" controls playsinline preload="metadata"></video>`
+        ? `<button type="button" class="video-poster-btn" data-var-id="${v.id}" data-video-src="${esc(videoSrc)}" data-thumb-src="${esc(thumbSrc)}" onclick="playCardVideo(this)" aria-label="Assistir ${esc(v.piece_name)} ${esc(v.variation_code)}">
+             ${thumbSrc ? `<img src="${esc(thumbSrc)}" alt="${esc(v.piece_name)}" loading="lazy" />` : ""}
+             <span class="play-circle" aria-hidden="true">&#9654;</span>
+           </button>`
         : `<div class="var-placeholder">
              <p>Vídeo ainda não renderizado</p>
              <button class="btn btn-primary btn-sm" onclick="renderOne(${v.id}, this)">Renderizar MP4</button>
@@ -339,7 +346,7 @@ function renderVariations() {
               ${approveBtn}
               <button class="btn btn-secondary btn-sm" onclick="openEditVar(${v.id})">Editar</button>
             </div>
-            ${v.video_url ? `<a class="btn btn-ghost btn-sm" href="${esc(v.video_url)}" download>Baixar</a>` : ""}
+            ${v.video_url ? `<a class="btn btn-ghost btn-sm" href="${esc(v.video_url)}?download=1" download>Baixar</a>` : ""}
           </div>
         </article>`;
     })
@@ -531,6 +538,48 @@ function renderAnalytics() {
 
 /* --- Actions --- */
 window.switchTab = switchTab;
+
+window.playCardVideo = function (btn) {
+  const videoSrc = btn.dataset.videoSrc;
+  const thumbSrc = btn.dataset.thumbSrc || "";
+  if (!videoSrc) return;
+
+  // Pause & unload any other active <video> so 100% of VPS bandwidth streams the video you're watching
+  document.querySelectorAll(".var-preview video").forEach((other) => {
+    const parent = other.parentElement;
+    const savedBtn = other._posterBtn;
+    try {
+      other.pause();
+      other.removeAttribute("src");
+      other.load();
+    } catch {
+      // ignore
+    }
+    if (parent && savedBtn) {
+      other.replaceWith(savedBtn);
+    } else {
+      other.remove();
+    }
+  });
+
+  const video = document.createElement("video");
+  video.src = videoSrc;
+  if (thumbSrc) video.poster = thumbSrc;
+  video.controls = true;
+  video.playsInline = true;
+  video.autoplay = true;
+  video.preload = "auto";
+  video._posterBtn = btn;
+  video.addEventListener("error", () => {
+    toast("Falha ao carregar o vídeo. Tente clicar em Baixar ou re-renderizar.", true);
+  });
+
+  btn.replaceWith(video);
+  const playPromise = video.play();
+  if (playPromise && typeof playPromise.catch === "function") {
+    playPromise.catch(() => {});
+  }
+};
 
 window.copyText = async function (txt) {
   try {
