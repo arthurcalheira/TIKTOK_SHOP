@@ -50,7 +50,22 @@ Antes de escrever o plano de edição:
 3. **Inspecione visualmente** os storyboards em `data/work/storyboards/*.jpg` (usando `view_file`) para identificar:
    - Qual roupa está sendo mostrada (cor, modelagem, tecido, detalhes marcantes);
    - Quais timestamps têm movimento bonito/caimento vs. momentos mortos (arrumando celular, entrando no quadro, pausa);
-   - Em pastas grandes com muitos arquivos (ex: `Silva Braz`), **agrupe visualmente os clipes que pertencem ao mesmo look/peça** antes de montar variações!
+   - **Pastas com Múltiplas Peças (ex.: `Silva Braz`):** se uma mesma pasta do Drive contiver roupas diferentes (cada uma com produto diferente no carrinho do TikTok Shop!), **NÃO misture todas em uma peça só**. Em vez disso:
+     1. Inspecione todos os storyboards da pasta e agrupe os `asset_id` por roupa/look distinto.
+     2. Salve um arquivo `data/work/split_<slug>.json`:
+        ```json
+        {
+          "groups": [
+            { "piece_name": "Silvia Braz - Vestido Midi Bege", "asset_ids": [12, 13, 14] },
+            { "piece_name": "Silvia Braz - Conjunto Linho Off-White", "asset_ids": [15, 16] }
+          ]
+        }
+        ```
+     3. Rode o divisor oficial (move os assets no banco sem precisar mexer no Google Drive, limpa variações antigas misturadas, e protege contra re-duplicação em syncs futuros):
+        ```bash
+        PYTHONPATH=backend .venv/bin/python -m app.cli split-piece --piece "Silva Braz" --plan data/work/split_silva_braz.json
+        ```
+     4. Em seguida, planeje e renderize variações separadas para **cada peça filha criada**, assim cada look ganha seu próprio **carrinho laranja** individual no painel!
 4. Consulte o **Radar de Músicas Virais BR + Biblioteca Oficial do TikTok Shop**:
    ```bash
    PYTHONPATH=backend .venv/bin/python -m app.cli creatok-music

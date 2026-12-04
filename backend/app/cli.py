@@ -8,7 +8,7 @@ from pathlib import Path
 
 from app.database import SessionLocal, init_db
 from app.models import Piece, ScheduleSlot, VideoVariation
-from app.schemas import EditPlanBundle
+from app.schemas import EditPlanBundle, PieceSplitRequest
 from app.services.analytics import compute_analytics_summary, write_analytics_summary
 from app.services.delivery.creatok_publisher import (
     auto_match_piece_product,
@@ -22,7 +22,12 @@ from app.services.delivery.telegram_bot import send_telegram_text, send_variatio
 from app.services.delivery.tiktok_drafts import upload_variation_to_tiktok_drafts
 from app.services.drive_sync import sync_drive_root
 from app.services.editor import render_variation
-from app.services.planner import apply_edit_plan, fix_muted_talking_variations, generate_offline_plan
+from app.services.planner import (
+    apply_edit_plan,
+    fix_muted_talking_variations,
+    generate_offline_plan,
+    split_piece_into_groups,
+)
 from app.services.preparer import prepare_pieces
 from app.services.scheduler import generate_smart_schedule
 from app.services.utils import write_manifest
@@ -169,6 +174,19 @@ def main(argv: list[str] | None = None) -> int:
     p_fa = sub.add_parser("fix-audio", help="Corrige variações marcadas como mudas onde a Fran está falando na câmera")
     p_fa.add_argument("--render", action="store_true", help="Re-renderiza automaticamente apenas os vídeos corrigidos")
     p_fa.add_argument("--workers", type=int, default=2, help="Renderizações paralelas (padrão 2)")
+
+    # split-piece
+    p_sp = sub.add_parser(
+        "split-piece",
+        help="Divide uma pasta do Drive com várias roupas (ex: Silva Braz) em peças independentes no banco",
+    )
+    p_sp.add_argument("--piece", required=True, help="Nome (ou parte do nome) da pasta original, ex: 'Silva Braz'")
+    p_sp.add_argument("--plan", required=True, help="Caminho do JSON de grupos ({groups: [{piece_name, asset_ids}]})")
+    p_sp.add_argument(
+        "--keep-old-variations",
+        action="store_true",
+        help="Mantém variações antigas misturadas da pasta original (padrão: limpa as não postadas)",
+    )
 
     # analytics-summary
     sub.add_parser("analytics-summary", help="Gera e imprime analytics_summary.json para o Feedback Loop")
@@ -407,6 +425,8 @@ def main(argv: list[str] | None = None) -> int:
                 matched_pieces = []
                 unmatched_pieces = []
                 for piece in db.query(Piece).order_by(Piece.name.asc()).all():
+                    if piece.status == "split" and len(piece.assets) == 0:
+                        continue
                     if piece.creatok_product_id:
                         continue
                     match = auto_match_piece_product(piece.name, res["products"])
@@ -444,6 +464,32 @@ def main(argv: list[str] | None = None) -> int:
                 out["rendered"] = rendered
                 out["errors"] = errors
             _print_json(out)
+            return 0
+
+        if args.command == "split-piece":
+            matches = (
+                db.query(Piece)
+                .filter(Piece.name.ilike(f"%{args.piece.strip()}%"))
+                .order_by(Piece.id.asc())
+                .all()
+            )
+            if not matches:
+                _print_json({"error": f"Nenhuma peça encontrada com '{args.piece}'."})
+                return 1
+            # Prefer exact match (case-insensitive) or original Drive folder container
+            source_piece = next(
+                (p for p in matches if p.name.strip().lower() == args.piece.strip().lower()),
+                next((p for p in matches if p.drive_folder_id), matches[0]),
+            )
+            raw = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+            req = PieceSplitRequest.model_validate(raw)
+            res = split_piece_into_groups(
+                db,
+                source_piece=source_piece,
+                groups=[g.model_dump() for g in req.groups],
+                clear_old_variations=not bool(args.keep_old_variations),
+            )
+            _print_json(res)
             return 0
 
         if args.command == "analytics-summary":

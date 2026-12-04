@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import get_db
 from app.models import Piece, RawAsset
-from app.schemas import PieceUpdateRequest
+from app.schemas import PieceSplitRequest, PieceUpdateRequest
 from app.services.drive_sync import download_drive_file
-from app.services.planner import apply_edit_plan, generate_offline_plan
+from app.services.planner import apply_edit_plan, generate_offline_plan, split_piece_into_groups
 from app.services.preparer import prepare_pieces
 from app.services.utils import safe_filename
 
@@ -66,8 +66,10 @@ def _serialize_piece(p: Piece) -> dict:
 
 
 @router.get("")
-def list_pieces(db: Session = Depends(get_db)):
+def list_pieces(include_split: bool = False, db: Session = Depends(get_db)):
     pieces = db.query(Piece).order_by(Piece.name.asc()).all()
+    if not include_split:
+        pieces = [p for p in pieces if not (p.status == "split" and len(p.assets) == 0)]
     return {"pieces": [_serialize_piece(p) for p in pieces]}
 
 
@@ -142,4 +144,21 @@ def auto_plan_piece(piece_id: int, variations: int = 3, db: Session = Depends(ge
         raise HTTPException(status_code=404, detail="Peça não encontrada.")
     bundle = generate_offline_plan(db, piece_ids=[piece.id], variations_per_piece=variations)
     res = apply_edit_plan(db, bundle)
+    return res
+
+
+@router.post("/{piece_id}/split")
+def split_piece(piece_id: int, body: PieceSplitRequest, db: Session = Depends(get_db)):
+    piece = db.get(Piece, piece_id)
+    if piece is None:
+        raise HTTPException(status_code=404, detail="Peça não encontrada.")
+    try:
+        res = split_piece_into_groups(
+            db,
+            source_piece=piece,
+            groups=[g.model_dump() for g in body.groups],
+            clear_old_variations=body.clear_old_variations,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return res

@@ -821,5 +821,126 @@ def test_never_mute_talking_segments_guardrail(db_session):
     assert v_bad.subtitles_enabled is True
 
 
+def test_split_multi_piece_folder_and_drive_resync_protection(db_session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Splitting 'Silva Braz' creates independent pieces, hides the empty container, and survives Drive re-syncs."""
+    from app.services import drive_sync as ds
+    from app.services.planner import split_piece_into_groups
+    from app.services.watcher import get_unplanned_pieces
 
+    container = Piece(
+        name="Silva Braz",
+        slug="silva-braz",
+        drive_folder_id="folder_sb",
+        drive_url="https://drive.google.com/drive/folders/folder_sb",
+        status="prepared",
+    )
+    db_session.add(container)
+    db_session.flush()
 
+    f1 = tmp_path / "sb1.mov"
+    f2 = tmp_path / "sb2.mov"
+    f3 = tmp_path / "sb3.mov"
+    for f in (f1, f2, f3):
+        f.write_bytes(b"fake-video")
+
+    a1 = RawAsset(piece_id=container.id, drive_file_id="df_sb_1", filename="IMG_1.MOV", media_type="video", local_path=str(f1), status="prepared")
+    a2 = RawAsset(piece_id=container.id, drive_file_id="df_sb_2", filename="IMG_2.MOV", media_type="video", local_path=str(f2), status="prepared")
+    a3 = RawAsset(piece_id=container.id, drive_file_id="df_sb_3", filename="IMG_3.MOV", media_type="video", local_path=str(f3), status="prepared")
+    db_session.add_all([a1, a2, a3])
+    db_session.flush()
+
+    stale_var = VideoVariation(
+        piece_id=container.id,
+        variation_code="V1_MIXED",
+        title="Misturado antigo",
+        segments_json=json.dumps([{"asset_id": a1.id, "start_sec": 0.0, "end_sec": 5.0}]),
+        status="ready",
+    )
+    db_session.add(stale_var)
+    db_session.commit()
+
+    # 1. Split into 2 distinct clothing pieces
+    res = split_piece_into_groups(
+        db_session,
+        source_piece=container,
+        groups=[
+            {"piece_name": "Silvia Braz - Vestido Bege", "asset_ids": [a1.id, a2.id]},
+            {"piece_name": "Silvia Braz - Conjunto Linho", "asset_ids": [a3.id]},
+        ],
+        clear_old_variations=True,
+    )
+    assert res["source_status"] == "split"
+    assert res["remaining_assets"] == 0
+    assert res["removed_old_variations"] == 1
+    assert len(res["pieces"]) == 2
+
+    # 2. Unplanned queue only shows the 2 real child pieces (NOT the emptied container)
+    unplanned_names = [p["piece_name"] for p in get_unplanned_pieces(db_session)]
+    assert "Silva Braz" not in unplanned_names
+    assert "Silvia Braz - Vestido Bege" in unplanned_names
+    assert "Silvia Braz - Conjunto Linho" in unplanned_names
+
+    # 3. API GET /api/pieces hides the emptied split container by default
+    def _override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_db
+    try:
+        client = TestClient(app)
+        resp = client.get("/api/pieces")
+        assert resp.status_code == 200
+        api_names = [p["name"] for p in resp.json()["pieces"]]
+        assert "Silva Braz" not in api_names
+        assert set(api_names) == {"Silvia Braz - Vestido Bege", "Silvia Braz - Conjunto Linho"}
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    # 4. Re-syncing the exact same Google Drive folder must NEVER duplicate or pull assets back!
+    def _fake_list_drive(fid: str):
+        if fid == "root_folder_12345":
+            return [ds.DriveEntry(file_id="folder_sb", name="Silva Braz", kind="folder")]
+        if fid == "folder_sb":
+            return [
+                ds.DriveEntry(file_id="df_sb_1", name="IMG_1.MOV", kind="video"),
+                ds.DriveEntry(file_id="df_sb_2", name="IMG_2.MOV", kind="video"),
+                ds.DriveEntry(file_id="df_sb_3", name="IMG_3.MOV", kind="video"),
+            ]
+        return []
+
+    monkeypatch.setattr(ds, "list_drive_folder", _fake_list_drive)
+    sync_res = ds.sync_drive_root(
+        db_session,
+        drive_url="https://drive.google.com/drive/folders/root_folder_12345",
+        download_files=True,
+    )
+    assert sync_res["assets_added"] == 0
+    db_session.refresh(container)
+    db_session.refresh(a1)
+    db_session.refresh(a3)
+    assert container.status == "split"
+    assert a1.piece_id != container.id
+    assert a3.piece_id != container.id
+
+    # 5. If Fran later drops a brand-new 4th file into Silva Braz on Drive, it wakes up automatically!
+    def _fake_list_drive_with_new(fid: str):
+        if fid == "root_folder_12345":
+            return [ds.DriveEntry(file_id="folder_sb", name="Silva Braz", kind="folder")]
+        if fid == "folder_sb":
+            return [
+                ds.DriveEntry(file_id="df_sb_1", name="IMG_1.MOV", kind="video"),
+                ds.DriveEntry(file_id="df_sb_2", name="IMG_2.MOV", kind="video"),
+                ds.DriveEntry(file_id="df_sb_3", name="IMG_3.MOV", kind="video"),
+                ds.DriveEntry(file_id="df_sb_4_NEW", name="IMG_4.MOV", kind="video"),
+            ]
+        return []
+
+    monkeypatch.setattr(ds, "list_drive_folder", _fake_list_drive_with_new)
+    sync_res_new = ds.sync_drive_root(
+        db_session,
+        drive_url="https://drive.google.com/drive/folders/root_folder_12345",
+        download_files=False,
+    )
+    assert sync_res_new["assets_added"] == 1
+    db_session.refresh(container)
+    assert container.status == "discovered"
+    assert "Silva Braz" in [p["piece_name"] for p in get_unplanned_pieces(db_session)]

@@ -76,7 +76,8 @@ def write_manifest(db: Session, output_path: Path | None = None) -> Path:
     target = output_path or (settings.work_dir / "manifest.json")
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    pieces = db.query(Piece).order_by(Piece.name.asc()).all()
+    all_pieces = db.query(Piece).order_by(Piece.name.asc()).all()
+    pieces = [p for p in all_pieces if not (p.status == "split" and len(p.assets) == 0)]
     payload: dict[str, Any] = {
         "creator": "Fran Calheira",
         "market": "TikTok Shop Brasil (Afiliada)",

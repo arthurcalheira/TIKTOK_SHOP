@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import load_playbook_rules
 from app.models import Piece, RawAsset, VideoVariation
 from app.schemas import EditPlanBundle, SegmentSpec, VariationPlanSpec
-from app.services.utils import slugify
+from app.services.utils import slugify, write_manifest
 
 logger = logging.getLogger(__name__)
 
@@ -401,3 +401,147 @@ def generate_offline_plan(
             )
 
     return EditPlanBundle(generated_by="offline-heuristic-planner", variations=specs)
+
+
+def split_piece_into_groups(
+    db: Session,
+    source_piece: Piece,
+    groups: list[dict[str, Any]],
+    clear_old_variations: bool = True,
+) -> dict[str, Any]:
+    """
+    Splits a multi-piece container folder (such as 'Silva Braz', which contains
+    multiple distinct clothing items inside one Drive subfolder) into separate
+    first-class Piece rows in the database without modifying Google Drive.
+
+    Because RawAsset.drive_file_id is globally unique, future Drive syncs keep
+    already-assigned assets in their new child Piece and never duplicate them.
+    When all assets are moved out of the container, its status becomes 'split'
+    and it is hidden from Carrinhos / pending queues unless new files arrive.
+    """
+    if not groups:
+        raise ValueError("Informe ao menos um grupo em 'groups' para dividir a peça.")
+
+    seen_asset_ids: set[int] = set()
+    validated_groups: list[tuple[str, str, list[RawAsset], str | None, str | None]] = []
+
+    for g in groups:
+        raw_name = str(g.get("piece_name", "")).strip()
+        if not raw_name:
+            raise ValueError("Cada grupo precisa de um 'piece_name' válido.")
+        target_slug = slugify(raw_name)
+        if target_slug == source_piece.slug:
+            raise ValueError(
+                f"O nome '{raw_name}' gera o mesmo slug da pasta original ('{source_piece.slug}'). "
+                "Use um nome específico para a peça (ex.: 'Silva Braz - Vestido Longo')."
+            )
+
+        asset_ids = [int(aid) for aid in (g.get("asset_ids") or [])]
+        if not asset_ids:
+            raise ValueError(f"O grupo '{raw_name}' precisa listar ao menos um asset_id.")
+
+        group_assets: list[RawAsset] = []
+        for aid in asset_ids:
+            if aid in seen_asset_ids:
+                raise ValueError(f"asset_id {aid} foi listado em mais de um grupo.")
+            asset = db.get(RawAsset, aid)
+            if asset is None:
+                raise ValueError(f"asset_id {aid} não encontrado no banco.")
+            # Allow moving from source_piece OR idempotently keeping an asset already in target_slug
+            current_owner = db.get(Piece, asset.piece_id)
+            if asset.piece_id != source_piece.id and (current_owner is None or current_owner.slug != target_slug):
+                raise ValueError(
+                    f"asset_id {aid} ({asset.filename}) pertence a '{current_owner.name if current_owner else asset.piece_id}', "
+                    f"não a '{source_piece.name}'."
+                )
+            seen_asset_ids.add(aid)
+            group_assets.append(asset)
+
+        product_hint = (g.get("product_hint") or "").strip() or raw_name
+        notes = g.get("notes")
+        validated_groups.append((raw_name, target_slug, group_assets, product_hint, notes))
+
+    created_or_updated: list[dict[str, Any]] = []
+    for raw_name, target_slug, group_assets, product_hint, notes in validated_groups:
+        child = db.query(Piece).filter(Piece.slug == target_slug).first()
+        is_new = False
+        if child is None:
+            child = Piece(
+                name=raw_name,
+                slug=target_slug,
+                drive_folder_id=None,
+                drive_url=source_piece.drive_url,
+                product_hint=product_hint,
+                notes=notes or f"Separada automaticamente da pasta '{source_piece.name}'.",
+                status="discovered",
+            )
+            db.add(child)
+            db.flush()
+            is_new = True
+        else:
+            if notes:
+                child.notes = notes
+            if product_hint and not child.product_hint:
+                child.product_hint = product_hint
+
+        for asset in group_assets:
+            asset.piece_id = child.id
+            asset.scene_group = target_slug
+
+        db.flush()
+        child_videos = (
+            db.query(RawAsset)
+            .filter(RawAsset.piece_id == child.id, RawAsset.media_type == "video")
+            .all()
+        )
+        if child_videos and all(a.status == "prepared" for a in child_videos):
+            child.status = "prepared"
+        elif any(a.local_path for a in child_videos):
+            child.status = "downloaded"
+
+        created_or_updated.append(
+            {
+                "piece_id": child.id,
+                "piece_name": child.name,
+                "slug": child.slug,
+                "created": is_new,
+                "moved_asset_ids": [a.id for a in group_assets],
+                "video_count": len(child_videos),
+                "status": child.status,
+            }
+        )
+
+    removed_old_variations = 0
+    kept_posted_variations = 0
+    if clear_old_variations:
+        old_vars = db.query(VideoVariation).filter(VideoVariation.piece_id == source_piece.id).all()
+        for var in old_vars:
+            if var.status == "posted":
+                kept_posted_variations += 1
+                continue
+            db.delete(var)
+            removed_old_variations += 1
+
+    db.flush()
+    remaining_assets = db.query(RawAsset).filter(RawAsset.piece_id == source_piece.id).count()
+    if remaining_assets == 0:
+        source_piece.status = "split"
+        source_piece.creatok_product_id = None
+        source_piece.creatok_product_title = None
+        source_piece.notes = (
+            f"Pasta multi-peça dividida em {len(created_or_updated)} peça(s) separada(s). "
+            "Novos arquivos adicionados nesta pasta no Drive voltarão a aparecer automaticamente."
+        )
+
+    db.commit()
+    manifest_path = write_manifest(db)
+    return {
+        "source_piece_id": source_piece.id,
+        "source_piece_name": source_piece.name,
+        "source_status": source_piece.status,
+        "remaining_assets": remaining_assets,
+        "removed_old_variations": removed_old_variations,
+        "kept_posted_variations": kept_posted_variations,
+        "pieces": created_or_updated,
+        "manifest_path": str(manifest_path),
+    }

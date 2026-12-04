@@ -288,6 +288,8 @@ def sync_drive_root(
         if max_assets_per_piece is not None:
             media_children = media_children[:max_assets_per_piece]
 
+        folder_assets_added = 0
+        folder_assets_downloaded = 0
         for entry in media_children:
             asset = db.query(RawAsset).filter(RawAsset.drive_file_id == entry.file_id).first()
             if asset is None:
@@ -301,16 +303,21 @@ def sync_drive_root(
                 db.add(asset)
                 db.flush()
                 assets_added += 1
+                folder_assets_added += 1
 
             if download_files and (not asset.local_path or not Path(asset.local_path).exists()):
+                owner_piece = db.get(Piece, asset.piece_id) or piece
                 unique_name = f"{entry.file_id[:10]}_{safe_filename(entry.name)}"
-                dest = settings.raw_dir / piece.slug / unique_name
+                dest = settings.raw_dir / owner_piece.slug / unique_name
                 download_drive_file(entry.file_id, dest)
                 asset.local_path = str(dest)
                 asset.status = "downloaded"
                 assets_downloaded += 1
+                folder_assets_downloaded += 1
 
-        if download_files and media_children:
+        if folder_assets_added > 0:
+            piece.status = "downloaded" if download_files else "discovered"
+        elif download_files and folder_assets_downloaded > 0 and piece.status != "split":
             piece.status = "downloaded"
 
     db.commit()

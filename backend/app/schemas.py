@@ -77,6 +77,18 @@ class PieceUpdateRequest(BaseModel):
     notes: str | None = None
 
 
+class PieceSplitGroup(BaseModel):
+    piece_name: str = Field(min_length=1, max_length=255)
+    asset_ids: list[int] = Field(min_length=1)
+    product_hint: str | None = None
+    notes: str | None = None
+
+
+class PieceSplitRequest(BaseModel):
+    groups: list[PieceSplitGroup] = Field(min_length=1)
+    clear_old_variations: bool = True
+
+
 class VariationUpdateRequest(BaseModel):
     title: str | None = None
     format_type: FormatType | None = None
