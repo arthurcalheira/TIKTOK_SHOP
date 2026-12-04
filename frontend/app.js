@@ -259,9 +259,7 @@ function renderPieces() {
           </div>
           <div class="asset-list">${assetsHtml || '<p class="muted">Sem arquivos de mídia.</p>'}</div>
           <div class="piece-actions">
-            <button class="btn btn-secondary btn-sm" onclick="preparePiece(${p.id}, this)">Baixar &amp; Preparar</button>
-            <button class="btn btn-secondary btn-sm" onclick="autoPlanPiece(${p.id}, this)">Gerar 3 Variações</button>
-            <button class="btn btn-secondary btn-sm" onclick="openCreatokProductModal(${p.id})">Vincular Carrinho</button>
+            <button class="btn ${p.creatok_product_id ? "btn-secondary" : "btn-primary"} btn-sm" onclick="openCreatokProductModal(${p.id})">${p.creatok_product_id ? "Trocar Carrinho" : "Vincular Carrinho"}</button>
             <button class="btn btn-ghost btn-sm" onclick="editPieceHint(${p.id})">Notas</button>
           </div>
         </article>`;
@@ -913,22 +911,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       switchTab("revisao");
     } catch (err) {
       toast(`Erro no JSON: ${err.message}`, true);
-    }
-  });
-
-  // Auto-plan offline
-  document.getElementById("btn-auto-plan-all").addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    try {
-      const res = await api("/api/variations/auto-plan", { method: "POST" });
-      toast(`Auto-planejamento concluído: ${res.created + res.updated} variações.`);
-      await Promise.all([loadPieces(), loadVariations()]);
-      switchTab("revisao");
-    } catch (err) {
-      toast(err.message, true);
-    } finally {
-      btn.disabled = false;
     }
   });
 
