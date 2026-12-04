@@ -1052,7 +1052,9 @@ window.openMusicRadar = async function (query = "", targetVariationId = null) {
     const qs = query ? `?query=${encodeURIComponent(query)}` : "";
     const res = await api(`/api/delivery/creatok/music${qs}`);
     const official = res.official_selectable_music || [];
+    const radar = res.tokchart_brazil_radar || [];
     state.officialMusicTracks = official;
+    state.radarTracks = radar;
 
     const currentChosenHtml =
       targetVar && targetVar.selected_music_title
@@ -1106,6 +1108,22 @@ window.openMusicRadar = async function (query = "", targetVariationId = null) {
           .join("")
       : `<p class="muted">${res.creatok_error ? esc(res.creatok_error) : "Nenhuma faixa encontrada para essa busca."}</p>`;
 
+    const radarHtml = radar.length
+      ? radar
+          .map((t, idx) => {
+            const meta = [t.artist, t.growth, t.source].filter(Boolean).join(" · ");
+            return `
+              <div class="asset-row" style="gap:10px; padding:8px 10px">
+                <div style="min-width:0; flex:1">
+                  <strong style="display:block; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">#${idx + 1} ${esc(t.title)}</strong>
+                  ${meta ? `<span class="var-code">${esc(meta)}</span>` : ""}
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="openMusicRadar(state.radarTracks[${idx}].title${varArg})">Buscar no Shop</button>
+              </div>`;
+          })
+          .join("")
+      : `<p class="muted">Ranking Brasil temporariamente indisponível.</p>`;
+
     bodyEl.innerHTML = `
       ${currentChosenHtml}
       <div class="toolbar" style="margin-bottom:10px">
@@ -1115,7 +1133,10 @@ window.openMusicRadar = async function (query = "", targetVariationId = null) {
         </div>
       </div>
       <div class="segmented" style="margin-bottom:12px; flex-wrap:wrap">${vibePillsHtml}</div>
-      <div class="asset-list" style="max-height:380px">${officialHtml}</div>
+      <h3 class="subsection-title" style="margin-top:4px">Biblioteca Oficial TikTok Shop (liberadas p/ carrinho)</h3>
+      <div class="asset-list" style="max-height:240px; margin-bottom:14px">${officialHtml}</div>
+      <h3 class="subsection-title">Em Alta no TikTok &amp; Brasil Hoje (1 clique p/ buscar no Shop)</h3>
+      <div class="asset-list" style="max-height:210px">${radarHtml}</div>
     `;
   } catch (err) {
     bodyEl.innerHTML = `<p class="tag tag-danger">${esc(err.message)}</p>`;

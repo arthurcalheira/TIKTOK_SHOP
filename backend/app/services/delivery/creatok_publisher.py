@@ -370,41 +370,190 @@ def auto_match_piece_product(piece_name: str, products: list[dict[str, Any]]) ->
     return best_item
 
 
-def fetch_tokchart_brazil(limit: int = 12) -> list[dict[str, Any]]:
-    """Fetches daily trending TikTok songs in Brazil from TokChart as a live viral radar."""
-    url = "https://tokchart.com/pt-br/musicas-do-tiktok"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": (
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            )
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            body = resp.read().decode("utf-8", errors="ignore")
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("TokChart BR indisponível: %s", exc)
-        return []
+_BRAZIL_TRENDING_CACHE: dict[str, Any] = {"ts": 0.0, "tracks": []}
 
-    # Extract song/artist pairs from links or headings cleanly
-    matches = re.findall(
-        r'href="/pt-br/musica/[^"]+"[^>]*>([^<]{2,90})</a>',
-        body,
-    )
-    seen: set[str] = set()
+
+def _parse_tokchart_table(html_body: str, limit: int = 10) -> list[dict[str, Any]]:
+    """Parses TokChart's daily Brazil trending songs table cleanly via stdlib HTMLParser."""
+    from html.parser import HTMLParser
+
+    class _TableParser(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.in_tr = False
+            self.in_cell = False
+            self.cur_row: list[list[str]] = []
+            self.cur_cell: list[str] = []
+            self.rows: list[list[list[str]]] = []
+
+        def handle_starttag(self, tag: str, attrs):
+            if tag == "tr":
+                self.in_tr = True
+                self.cur_row = []
+            elif self.in_tr and tag in ("td", "th"):
+                self.in_cell = True
+                self.cur_cell = []
+
+        def handle_endtag(self, tag: str):
+            if tag in ("td", "th") and self.in_cell:
+                self.in_cell = False
+                self.cur_row.append([p for p in self.cur_cell if p])
+            elif tag == "tr" and self.in_tr:
+                self.in_tr = False
+                if self.cur_row:
+                    self.rows.append(self.cur_row)
+
+        def handle_data(self, data: str):
+            if self.in_cell:
+                txt = re.sub(r"\s+", " ", data).strip()
+                if txt:
+                    self.cur_cell.append(txt)
+
+    parser = _TableParser()
+    parser.feed(html_body)
+
     tracks: list[dict[str, Any]] = []
-    for raw_title in matches:
-        clean = re.sub(r"\s+", " ", raw_title).strip()
-        if not clean or clean.lower() in seen:
+    seen: set[str] = set()
+    for row in parser.rows:
+        if len(row) < 3:
             continue
-        seen.add(clean.lower())
-        tracks.append({"title": clean, "source": "tokchart_br"})
+        rank_text = " ".join(row[0]).strip()
+        if not re.match(r"^\d+\b", rank_text):
+            continue
+        song_parts = row[1]
+        if not song_parts:
+            continue
+        title = song_parts[0].strip()
+        artist = song_parts[1].strip() if len(song_parts) > 1 else ""
+        genre = " ".join(row[2]).strip() if len(row) > 2 else ""
+        growth = " ".join(row[4]).strip() if len(row) > 4 else ""
+        if not title or title.lower() in seen:
+            continue
+        seen.add(title.lower())
+        tracks.append(
+            {
+                "title": title,
+                "artist": artist,
+                "genre": "" if genre in ("–", "-") else genre,
+                "growth": growth,
+                "source": "TokChart TikTok BR",
+            }
+        )
         if len(tracks) >= limit:
             break
     return tracks
+
+
+def _fetch_apple_music_brazil(limit: int = 12) -> list[dict[str, Any]]:
+    """Fetches Apple Music Brazil Top Songs from Apple's official free public JSON RSS API."""
+    url = f"https://rss.marketingtools.apple.com/api/v2/br/music/most-played/{max(10, limit)}/songs.json"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        results = (data.get("feed") or {}).get("results") or []
+        out: list[dict[str, Any]] = []
+        for item in results[:limit]:
+            name = str(item.get("name") or "").strip()
+            artist = str(item.get("artistName") or "").strip()
+            if name:
+                out.append(
+                    {
+                        "title": name,
+                        "artist": artist,
+                        "genre": "",
+                        "growth": "",
+                        "source": "Top Brasil (Apple)",
+                    }
+                )
+        return out
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Apple Music BR indisponível: %s", exc)
+        return []
+
+
+def _fetch_deezer_brazil(limit: int = 12) -> list[dict[str, Any]]:
+    """Fetches Deezer Official Top Brazil playlist tracks (free public JSON API, no auth)."""
+    url = f"https://api.deezer.com/playlist/1111141961/tracks?limit={max(10, limit)}"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        items = data.get("data") or []
+        out: list[dict[str, Any]] = []
+        for item in items[:limit]:
+            name = str(item.get("title_short") or item.get("title") or "").strip()
+            artist = str((item.get("artist") or {}).get("name") or "").strip()
+            if name:
+                out.append(
+                    {
+                        "title": name,
+                        "artist": artist,
+                        "genre": "",
+                        "growth": "",
+                        "source": "Top Brasil (Deezer)",
+                    }
+                )
+        return out
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Deezer Top BR indisponível: %s", exc)
+        return []
+
+
+def fetch_tokchart_brazil(limit: int = 16) -> list[dict[str, Any]]:
+    """
+    Fetches live trending songs in Brazil from 100% free public sources (cached 30 min):
+      1) TokChart TikTok Brazil Daily Chart (actual TikTok BR rising songs)
+      2) Apple Music Top Brasil JSON (official Apple Marketing Tools RSS)
+      3) Deezer Top Brazil JSON fallback
+    """
+    now = time.time()
+    cached = _BRAZIL_TRENDING_CACHE.get("tracks") or []
+    if cached and (now - float(_BRAZIL_TRENDING_CACHE.get("ts") or 0.0)) < 1800:
+        return cached[:limit]
+
+    combined: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _add(items: list[dict[str, Any]]) -> None:
+        for t in items:
+            key = slugify(t.get("title", ""))
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            combined.append(t)
+
+    # 1. TokChart TikTok Brazil
+    try:
+        req = urllib.request.Request(
+            "https://tokchart.com/pt-br/musicas-do-tiktok",
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                ),
+                "Accept-Language": "pt-BR,pt;q=0.9",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            body = resp.read().decode("utf-8", errors="ignore")
+        _add(_parse_tokchart_table(body, limit=10))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("TokChart BR indisponível: %s", exc)
+
+    # 2. Apple Music Top Brasil (official free JSON)
+    if len(combined) < limit:
+        _add(_fetch_apple_music_brazil(limit=12))
+
+    # 3. Deezer Top Brasil fallback if still sparse
+    if len(combined) < 8:
+        _add(_fetch_deezer_brazil(limit=12))
+
+    if combined:
+        _BRAZIL_TRENDING_CACHE["ts"] = now
+        _BRAZIL_TRENDING_CACHE["tracks"] = combined
+
+    return combined[:limit]
 
 
 def get_trending_and_searchable_music(
