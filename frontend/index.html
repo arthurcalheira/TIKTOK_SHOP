@@ -354,10 +354,25 @@
               <span>Legendas na tela (Montserrat)</span>
             </label>
           </div>
-          <div class="modal-footer span-2">
-            <button type="button" class="btn btn-secondary" data-close-modal="modal-edit-var">Fechar</button>
-            <button type="submit" class="btn btn-secondary" id="btn-edit-save-text" data-rerender="false">Salvar Texto</button>
-            <button type="submit" class="btn btn-primary" id="btn-edit-rerender" data-rerender="true">Salvar &amp; Re-renderizar MP4</button>
+
+          <div class="span-2" style="border-top:1px solid var(--border); padding-top:10px">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px">
+              <span class="field-label" style="margin:0">Cortes / Takes (em segundos)</span>
+              <div style="display:flex; gap:6px">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-edit-view-storyboards">Ver Storyboards</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-add-seg">+ Take</button>
+              </div>
+            </div>
+            <div id="edit-segments-list" style="display:flex; flex-direction:column; gap:6px"></div>
+          </div>
+
+          <div class="modal-footer span-2" style="justify-content:space-between">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-edit-modal-delete" style="color:var(--danger)">Excluir Vídeo</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap">
+              <button type="button" class="btn btn-secondary" data-close-modal="modal-edit-var">Fechar</button>
+              <button type="submit" class="btn btn-secondary" id="btn-edit-save-text" data-rerender="false">Salvar Texto</button>
+              <button type="submit" class="btn btn-primary" id="btn-edit-rerender" data-rerender="true">Salvar &amp; Re-renderizar MP4</button>
+            </div>
           </div>
         </form>
       </div>
@@ -471,6 +486,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261204c"></script>
+  <script src="/static/app.js?v=20261204d"></script>
 </body>
 </html>

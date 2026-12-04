@@ -719,6 +719,71 @@ function _setEditRenderState(mode, text) {
   }
 }
 
+function _renderEditSegments(pieceId, segments) {
+  const listEl = document.getElementById("edit-segments-list");
+  if (!listEl) return;
+  const piece = pieceById(pieceId);
+  const videoAssets = piece ? (piece.assets || []).filter((a) => a.media_type === "video") : [];
+  const segs = Array.isArray(segments) && segments.length ? segments : [];
+
+  listEl.innerHTML = segs
+    .map((seg, idx) => {
+      const optionsHtml = videoAssets.length
+        ? videoAssets
+            .map((a) => {
+              const dur = a.duration_sec ? ` (${a.duration_sec.toFixed(1)}s)` : "";
+              const kind = a.has_speech ? "Falado" : "Visual";
+              return `<option value="${a.id}" ${Number(a.id) === Number(seg.asset_id) ? "selected" : ""}>${esc(a.filename)}${dur} · ${kind}</option>`;
+            })
+            .join("")
+        : `<option value="${Number(seg.asset_id)}" selected>Asset #${Number(seg.asset_id)}</option>`;
+      return `
+        <div class="asset-row edit-seg-row" data-zoom="${Number(seg.zoom || 1.0)}" style="gap:6px; padding:6px 8px; flex-wrap:wrap">
+          <select class="seg-asset" style="flex:1; min-width:140px; padding:5px 7px; font-size:12px">${optionsHtml}</select>
+          <label style="display:inline-flex; align-items:center; gap:4px; font-size:12px">
+            <span class="muted">Início</span>
+            <input type="number" class="seg-start" step="0.1" min="0" value="${Number(seg.start_sec || 0).toFixed(1)}" style="width:66px; padding:5px 6px; font-size:12px" />s
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:4px; font-size:12px">
+            <span class="muted">Fim</span>
+            <input type="number" class="seg-end" step="0.1" min="0.2" value="${Number(seg.end_sec || 4).toFixed(1)}" style="width:66px; padding:5px 6px; font-size:12px" />s
+          </label>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="removeEditSegmentRow(this)" title="Remover este corte" style="padding:4px 8px; color:var(--danger)">&times;</button>
+        </div>`;
+    })
+    .join("");
+}
+
+window.removeEditSegmentRow = function (btn) {
+  const listEl = document.getElementById("edit-segments-list");
+  if (!listEl) return;
+  if (listEl.querySelectorAll(".edit-seg-row").length <= 1) {
+    toast("O vídeo precisa manter pelo menos 1 corte.", true);
+    return;
+  }
+  btn.closest(".edit-seg-row")?.remove();
+};
+
+function _collectEditSegments() {
+  const rows = document.querySelectorAll("#edit-segments-list .edit-seg-row");
+  const segs = [];
+  rows.forEach((row) => {
+    const assetId = Number(row.querySelector(".seg-asset")?.value);
+    const startSec = Number(row.querySelector(".seg-start")?.value || 0);
+    const endSec = Number(row.querySelector(".seg-end")?.value || 0);
+    const zoom = Number(row.dataset.zoom || 1.0);
+    if (assetId && endSec > startSec + 0.2) {
+      segs.push({
+        asset_id: assetId,
+        start_sec: Math.max(0, startSec),
+        end_sec: endSec,
+        zoom: Math.min(1.25, Math.max(1.0, zoom)),
+      });
+    }
+  });
+  return segs;
+}
+
 window.openEditVar = function (varId) {
   const v = state.variations.find((x) => x.id === varId);
   if (!v) return;
@@ -733,6 +798,7 @@ window.openEditVar = function (varId) {
   });
 
   const form = document.getElementById("form-edit-var");
+  form.dataset.pieceId = String(v.piece_id);
   document.getElementById("edit-var-heading").textContent = `${v.piece_name} · ${v.variation_code}`;
   form.elements.id.value = v.id;
   form.elements.audio_mode.value = v.audio_mode || "mute_for_trending";
@@ -744,11 +810,13 @@ window.openEditVar = function (varId) {
   form.elements.remove_silences.checked = Boolean(v.remove_silences);
   form.elements.subtitles_enabled.checked = Boolean(v.subtitles_enabled);
 
+  _renderEditSegments(v.piece_id, v.segments || []);
+
   _setEditModalVideo(v.video_url, v.thumb_url, false);
   _setEditRenderState(
     "idle",
     v.video_url
-      ? `Edite a chamada ao lado e clique em <strong>Salvar &amp; Re-renderizar MP4</strong> para assistir a nova versão aqui mesmo.`
+      ? `Edite a chamada ou os cortes (segundos) ao lado e clique em <strong>Salvar &amp; Re-renderizar MP4</strong> para assistir a nova versão aqui mesmo.`
       : `Este vídeo ainda não foi renderizado. Clique em <strong>Salvar &amp; Re-renderizar MP4</strong>.`
   );
 
@@ -758,6 +826,8 @@ window.openEditVar = function (varId) {
     const canApprove = Boolean(v.video_url) && !["scheduled", "delivered", "posted"].includes(v.status);
     approveBtn.classList.toggle("hidden", !canApprove);
   }
+  const delBtn = document.getElementById("btn-edit-modal-delete");
+  if (delBtn) delBtn.dataset.varId = String(v.id);
   openModal("modal-edit-var");
 };
 
@@ -1225,6 +1295,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const editedSegments = _collectEditSegments();
     const payload = {
       audio_mode: form.elements.audio_mode.value,
       hook_text: form.elements.hook_text.value.trim() || null,
@@ -1235,6 +1306,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       remove_silences: form.elements.remove_silences.checked,
       subtitles_enabled: form.elements.subtitles_enabled.checked,
     };
+    if (editedSegments.length) {
+      payload.segments = editedSegments;
+    }
 
     let timerId = null;
     const startedAt = Date.now();
@@ -1280,9 +1354,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else {
         _setEditRenderState(
           "done",
-          "✓ Texto da legenda/hashtags salvo! (O vídeo MP4 não foi alterado.)"
+          "✓ Alterações salvas! (Clique em Salvar & Re-renderizar MP4 se alterou cortes ou textos na tela.)"
         );
-        toast("Texto salvo!");
+        toast("Alterações salvas!");
         await loadVariations();
       }
     } catch (err) {
@@ -1297,6 +1371,46 @@ document.addEventListener("DOMContentLoaded", async () => {
         renderBtn.textContent = "Salvar & Re-renderizar MP4";
       }
       if (approveBtn) approveBtn.disabled = false;
+    }
+  });
+
+  // Add a new cut/take row inside Edit Studio Modal
+  document.getElementById("btn-edit-add-seg")?.addEventListener("click", () => {
+    const form = document.getElementById("form-edit-var");
+    const pieceId = Number(form?.dataset.pieceId);
+    const piece = pieceById(pieceId);
+    const videos = piece ? (piece.assets || []).filter((a) => a.media_type === "video") : [];
+    const cur = _collectEditSegments();
+    const first = videos[0];
+    const nextAssetId = first ? first.id : cur[0]?.asset_id;
+    if (!nextAssetId) {
+      toast("Nenhum vídeo bruto disponível para esta peça.", true);
+      return;
+    }
+    const maxEnd = first && first.duration_sec ? Math.min(first.duration_sec, 4.5) : 4.0;
+    cur.push({ asset_id: nextAssetId, start_sec: 0.5, end_sec: Number(maxEnd.toFixed(1)), zoom: 1.0 });
+    _renderEditSegments(pieceId, cur);
+  });
+
+  // Open piece storyboards (with timestamps!) straight from Edit Studio Modal
+  document.getElementById("btn-edit-view-storyboards")?.addEventListener("click", () => {
+    const form = document.getElementById("form-edit-var");
+    const pieceId = Number(form?.dataset.pieceId);
+    if (pieceId) window.openPieceStoryboards(pieceId);
+  });
+
+  // Delete variation directly from Edit Studio Modal
+  document.getElementById("btn-edit-modal-delete")?.addEventListener("click", async (e) => {
+    const varId = Number(e.currentTarget.dataset.varId);
+    if (!varId) return;
+    if (!confirm("Excluir esta variação de vídeo permanentemente?")) return;
+    try {
+      await api(`/api/variations/${varId}`, { method: "DELETE" });
+      toast("Vídeo excluído.");
+      closeModal("modal-edit-var");
+      await Promise.all([loadVariations(), loadSchedule()]);
+    } catch (err) {
+      toast(err.message, true);
     }
   });
 
