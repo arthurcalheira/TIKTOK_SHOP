@@ -116,12 +116,16 @@ Gere um arquivo JSON (ex: `data/work/edit_plan.json`) obedecendo rigorosamente o
   - **Legendas (vídeos falados):** Montserrat 58 px branca com sombra suave, 3 palavras por bloco, sem palavra amarela nem caixas, escondida durante o gancho e desviando automaticamente da seta laranja (`y=960`).
   - **Velocidade & Vídeo de Calça/Saia:** vídeos falados (`clean_voice`) rodam automaticamente a **1,2x** (pedido fixo da Fran); peças de baixo (`calça`, `saia`, `short`, `wide leg`, `pantalona`, `ballon`) sobem textos para a altura da blusa (`y=880`, legenda `y=1080`) e **desligam o zoom automaticamente** para mostrar a peça inteira!
   - **Grafias da Fran:** usar `Petit` (nunca "petite") e `Ballon` (para calça barrel). **Nunca incluir críticas negativas ao produto.**
+- **REGRA DE OURO DE ÁUDIO (NUNCA DEIXAR A FRAN FALANDO MUDA!):**
+  - **NUNCA** coloque `audio_mode: "mute_for_trending"` em um trecho onde a Fran está falando para a câmera (boca mexendo sem voz fica estranho e derruba retenção!).
+  - Variações `mute_for_trending` (mudo + música oficial do TikTok Shop) **SÓ podem usar arquivos visuais sem fala** (`has_speech == false`) ou trechos puramente silenciosos de movimento/detalhe (0 palavras em `words_json`).
+  - Se uma peça **só tem vídeos dela falando**, **TODAS as variações (V1, V2, V3) devem ser `clean_voice` + `subtitles_enabled: true`** (mantendo a voz dela + legenda Montserrat + `1,2x`), diferenciando cada variação por **gancho diferente + recorte/ordem diferente da fala** (ex.: V1 provador completo 22–35s; V2 corte direto ao ponto 12–18s; V3 foco em detalhe/tecido/caimento 14–20s).
 - **Mínimo 3 variações genuinamente distintas por peça** (quando houver material suficiente) para abastecer a cadência de **4 a 6 vídeos/dia**:
-  - **V1:** Melhor versão principal (`talking_head` de 21–35s se houver fala, ou `visual_tryon` completo se for silencioso).
-  - **V2:** Versão curta de alcance (`visual_tryon` de 8–12s, `audio_mode: "mute_for_trending"`, começando por outro timestamp/ângulo + gancho Estilo 2 + destaque Estilo D).
-  - **V3:** Ângulo alternativo (`detail_closeup` ou `problem_solution`, duração diferente, ordem de clipes diferente, foco em tecido/acabamento/caimento).
+  - **V1:** Melhor versão principal (`talking_head` com `clean_voice` se houver fala, ou `visual_tryon` completo com `mute_for_trending` se for silencioso).
+  - **V2:** Se houver takes visuais sem fala, `visual_tryon` curto (8–12s, `mute_for_trending`); se a peça só tiver vídeo falado, `problem_solution` ou `talking_head` curto (12–18s, `clean_voice`, começando direto no ponto mais forte da fala + gancho diferente).
+  - **V3:** Ângulo alternativo (`detail_closeup` se houver take visual sem fala, ou `talking_head` focado em tecido/acabamento/caimento com `clean_voice` se for falado).
 - **Hook em 0.0s (sem pose parada):** sempre cortar lixo inicial (ajuste de celular, silêncio, entrada no quadro, "oi gente", pose parada para capa).
-- **Proteção da Voz da Fran:** vídeos `clean_voice` (falados) NUNCA recebem música da biblioteca CreatOK por cima da fala; apenas vídeos `mute_for_trending` (visuais) recebem `selected_music` automática.
+- **Proteção da Voz da Fran:** vídeos `clean_voice` (falados) NUNCA recebem música da biblioteca CreatOK por cima da fala; apenas vídeos `mute_for_trending` (visuais sem fala) recebem `selected_music` automática.
 - **Feedback Loop:** sempre priorize os padrões que apareceram como vencedores em `analytics_summary.json`!
 
 ### Passo 4 — Validar, Renderizar & Agendar na Grade Interna

@@ -22,7 +22,7 @@ from app.services.delivery.telegram_bot import send_telegram_text, send_variatio
 from app.services.delivery.tiktok_drafts import upload_variation_to_tiktok_drafts
 from app.services.drive_sync import sync_drive_root
 from app.services.editor import render_variation
-from app.services.planner import apply_edit_plan, generate_offline_plan
+from app.services.planner import apply_edit_plan, fix_muted_talking_variations, generate_offline_plan
 from app.services.preparer import prepare_pieces
 from app.services.scheduler import generate_smart_schedule
 from app.services.utils import write_manifest
@@ -164,6 +164,11 @@ def main(argv: list[str] | None = None) -> int:
     # creatok-music
     p_cm = sub.add_parser("creatok-music", help="Lista músicas oficiais selecionáveis do TikTok Shop + Radar TokChart Brasil")
     p_cm.add_argument("--query", default=None, help="Busca específica na biblioteca oficial do TikTok Shop (região BR)")
+
+    # fix-audio
+    p_fa = sub.add_parser("fix-audio", help="Corrige variações marcadas como mudas onde a Fran está falando na câmera")
+    p_fa.add_argument("--render", action="store_true", help="Re-renderiza automaticamente apenas os vídeos corrigidos")
+    p_fa.add_argument("--workers", type=int, default=2, help="Renderizações paralelas (padrão 2)")
 
     # analytics-summary
     sub.add_parser("analytics-summary", help="Gera e imprime analytics_summary.json para o Feedback Loop")
@@ -427,6 +432,18 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "creatok-music":
             _print_json(get_trending_and_searchable_music(db, query=args.query))
+            return 0
+
+        if args.command == "fix-audio":
+            fixed = fix_muted_talking_variations(db)
+            out: dict = {"fixed_count": len(fixed), "fixed": fixed}
+            if args.render and fixed:
+                ids = [item["variation_id"] for item in fixed]
+                rendered, errors = _render_ids_parallel(ids, workers=args.workers)
+                out["rendered_count"] = len(rendered)
+                out["rendered"] = rendered
+                out["errors"] = errors
+            _print_json(out)
             return 0
 
         if args.command == "analytics-summary":

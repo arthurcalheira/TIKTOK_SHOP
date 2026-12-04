@@ -731,4 +731,95 @@ def test_creatok_publish_end_to_end_mocked(db_session, tmp_path: Path, monkeypat
         app.dependency_overrides.clear()
 
 
+def test_never_mute_talking_segments_guardrail(db_session):
+    from app.services.planner import fix_muted_talking_variations
+
+    piece = Piece(name="Vestido Falado", slug="vestido-falado", drive_folder_id="f_talk")
+    db_session.add(piece)
+    db_session.flush()
+
+    talking_words = [
+        {"word": "Olha", "start": 1.0, "end": 1.3},
+        {"word": "esse", "start": 1.3, "end": 1.6},
+        {"word": "caimento", "start": 1.6, "end": 2.1},
+        {"word": "maravilhoso", "start": 2.1, "end": 2.7},
+        {"word": "no", "start": 2.7, "end": 2.9},
+        {"word": "corpo", "start": 2.9, "end": 3.4},
+    ]
+    a_talk = RawAsset(
+        piece_id=piece.id,
+        drive_file_id="a_talk_1",
+        filename="IMG_TALK.MOV",
+        media_type="video",
+        duration_sec=10.0,
+        has_audio=True,
+        has_speech=True,
+        speech_ratio=0.7,
+        words_json=json.dumps(talking_words),
+        status="prepared",
+    )
+    a_silent = RawAsset(
+        piece_id=piece.id,
+        drive_file_id="a_sil_1",
+        filename="IMG_SIL.MOV",
+        media_type="video",
+        duration_sec=8.0,
+        has_audio=True,
+        has_speech=False,
+        speech_ratio=0.0,
+        words_json="[]",
+        status="prepared",
+    )
+    db_session.add_all([a_talk, a_silent])
+    db_session.commit()
+
+    # 1. Attempting to mute a segment where Fran is speaking -> auto-protected to clean_voice!
+    bundle = EditPlanBundle.model_validate(
+        {
+            "generated_by": "gemini-neon-antigravity",
+            "variations": [
+                {
+                    "piece_name": "Vestido Falado",
+                    "variation_code": "V2_BAD_MUTE",
+                    "title": "Tentativa muda errada",
+                    "format_type": "visual_tryon",
+                    "audio_mode": "mute_for_trending",
+                    "subtitles_enabled": False,
+                    "segments": [{"asset_id": a_talk.id, "start_sec": 0.5, "end_sec": 5.0}],
+                },
+                {
+                    "piece_name": "Vestido Falado",
+                    "variation_code": "V3_TRUE_VISUAL",
+                    "title": "Visual real sem fala",
+                    "format_type": "visual_tryon",
+                    "audio_mode": "mute_for_trending",
+                    "subtitles_enabled": False,
+                    "segments": [{"asset_id": a_silent.id, "start_sec": 0.5, "end_sec": 5.0}],
+                },
+            ],
+        }
+    )
+    res = apply_edit_plan(db_session, bundle)
+    assert len(res["auto_fixed_audio"]) == 1
+
+    v_bad = db_session.query(VideoVariation).filter_by(variation_code="V2_BAD_MUTE").first()
+    v_vis = db_session.query(VideoVariation).filter_by(variation_code="V3_TRUE_VISUAL").first()
+    assert v_bad.audio_mode == "clean_voice"
+    assert v_bad.subtitles_enabled is True
+    assert v_vis.audio_mode == "mute_for_trending"
+
+    # 2. Simulate legacy muted-talking row already in VPS DB -> fix_muted_talking_variations repairs it!
+    v_bad.audio_mode = "mute_for_trending"
+    v_bad.subtitles_enabled = False
+    db_session.commit()
+
+    fixed = fix_muted_talking_variations(db_session)
+    assert len(fixed) == 1
+    assert fixed[0]["variation_id"] == v_bad.id
+    db_session.refresh(v_bad)
+    assert v_bad.audio_mode == "clean_voice"
+    assert v_bad.subtitles_enabled is True
+
+
+
 
