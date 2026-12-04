@@ -442,7 +442,7 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                     "-c:v",
                     "libx264",
                     "-preset",
-                    "fast",
+                    "ultrafast",
                     "-crf",
                     str(max(16, crf - 2)),
                     "-c:a",
@@ -472,7 +472,7 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                     "-c:v",
                     "libx264",
                     "-preset",
-                    "fast",
+                    "ultrafast",
                     "-crf",
                     str(max(16, crf - 2)),
                     "-c:a",
@@ -487,7 +487,7 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                     str(seg_out),
                 ]
 
-            proc = subprocess.run(cmd, capture_output=True, text=True)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
             if proc.returncode != 0:
                 raise RuntimeError(f"FFmpeg falhou no segmento {idx}: {proc.stderr[-600:]}")
 
@@ -601,7 +601,7 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
             hook_top_y = max(top_safe, int(safe.get("hook_top_margin_px", 280)))
             phrase_center_y = int(safe.get("pants_phrase_y_px", 880)) if lower_body else int(safe.get("visual_phrase_y_px", 1120))
 
-            # 5a. Hook PNG (Great Vibes + Montserrat 800 + soft shadow)
+            # 5a. Hook PNG (Great Vibes + Montserrat 800 + soft shadow) — decoded ONCE in RAM
             if h_end > 0.2 and var.hook_text:
                 hook_png = tmp_dir / "hook.png"
                 _, _, hh = render_fran_hook_png(
@@ -611,10 +611,12 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                     shadow_strength=shadow_k,
                     compact_top=True,
                 )
-                extra_inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{final_duration:.3f}", "-i", str(hook_png)]
+                hook_frames = max(1, int(round(min(final_duration, h_end + 0.15) * fps)))
+                extra_inputs += ["-i", str(hook_png)]
                 fade_out_st = max(0.0, h_end - 0.22)
                 filter_steps.append(
-                    f"[{next_in}:v]format=rgba,fade=t=out:st={fade_out_st:.3f}:d=0.22:alpha=1[hk];"
+                    f"[{next_in}:v]format=rgba,loop=loop={hook_frames}:size=1:start=0,"
+                    f"setpts=N/{fps}/TB,fade=t=out:st={fade_out_st:.3f}:d=0.22:alpha=1[hk];"
                     f"[{cur_v}][hk]overlay=x=0:y={hook_top_y}:enable='between(t,0,{h_end:.3f})':eof_action=pass[vhk]"
                 )
                 cur_v = "vhk"
@@ -630,10 +632,12 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                     shadow_strength=shadow_k,
                 )
                 py = max(top_safe, int(phrase_center_y - ph / 2))
-                extra_inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{final_duration:.3f}", "-i", str(phrase_png)]
+                phrase_frames = max(1, int(round(min(final_duration, p_end + 0.15) * fps)))
+                extra_inputs += ["-i", str(phrase_png)]
                 p_fade_out = max(p_start, p_end - 0.22)
                 filter_steps.append(
-                    f"[{next_in}:v]format=rgba,fade=t=in:st={p_start:.3f}:d=0.22:alpha=1,"
+                    f"[{next_in}:v]format=rgba,loop=loop={phrase_frames}:size=1:start=0,"
+                    f"setpts=N/{fps}/TB,fade=t=in:st={p_start:.3f}:d=0.22:alpha=1,"
                     f"fade=t=out:st={p_fade_out:.3f}:d=0.22:alpha=1[ph];"
                     f"[{cur_v}][ph]overlay=x=0:y={py}:enable='between(t,{p_start:.3f},{p_end:.3f})':eof_action=pass[vph]"
                 )
@@ -653,18 +657,20 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                     margin_x=int(safe.get("left_margin_px", 84)),
                     shadow_strength=shadow_k,
                 )
-                # Static CTA text block ("clica aqui no / CARRINHO LARANJA" + cart icon)
-                extra_inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{final_duration:.3f}", "-i", str(seta_txt_png)]
+                cta_frames = max(1, int(round((final_duration + 0.15) * fps)))
+                # Static CTA text block ("clica aqui no / CARRINHO LARANJA" + cart icon) — decoded ONCE
+                extra_inputs += ["-i", str(seta_txt_png)]
                 filter_steps.append(
-                    f"[{next_in}:v]format=rgba,fade=t=in:st={cta_start:.3f}:d=0.25:alpha=1[stxt];"
+                    f"[{next_in}:v]format=rgba,loop=loop={cta_frames}:size=1:start=0,"
+                    f"setpts=N/{fps}/TB,fade=t=in:st={cta_start:.3f}:d=0.25:alpha=1[stxt];"
                     f"[{cur_v}][stxt]overlay=x={seta_info['txt_x']}:y={seta_info['txt_y']}:"
                     f"enable='between(t,{cta_start:.3f},{final_duration:.3f})':eof_action=pass[vstxt]"
                 )
                 cur_v = "vstxt"
                 next_in += 1
 
-                # Bouncing orange arrow pointing straight down to TikTok Shop's bottom-left orange cart
-                extra_inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{final_duration:.3f}", "-i", str(seta_arrow_png)]
+                # Bouncing orange arrow pointing straight down to TikTok Shop's bottom-left orange cart — decoded ONCE
+                extra_inputs += ["-i", str(seta_arrow_png)]
                 ay = int(seta_info["arrow_y"])
                 ax = int(seta_info["arrow_x"])
                 # Smooth entry drop (-40px -> 0 over 0.35s) + gentle 0.9s downward bounce (+16px)
@@ -673,7 +679,8 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                     f"+16*(0.5-0.5*cos(max(0,t-{cta_start:.3f})*2*PI/0.9)))"
                 )
                 filter_steps.append(
-                    f"[{next_in}:v]format=rgba,fade=t=in:st={cta_start:.3f}:d=0.25:alpha=1[sarr];"
+                    f"[{next_in}:v]format=rgba,loop=loop={cta_frames}:size=1:start=0,"
+                    f"setpts=N/{fps}/TB,fade=t=in:st={cta_start:.3f}:d=0.25:alpha=1[sarr];"
                     f"[{cur_v}][sarr]overlay=x={ax}:y='{y_expr}':"
                     f"enable='between(t,{cta_start:.3f},{final_duration:.3f})':eof_action=pass[vsarr]"
                 )
@@ -744,7 +751,7 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
             final_cmd += ["-c:a", "aac", "-ar", str(audio_sr), "-ac", "2", "-b:a", "128k"]
 
         final_cmd.append(str(final_mp4))
-        proc = subprocess.run(final_cmd, capture_output=True, text=True)
+        proc = subprocess.run(final_cmd, capture_output=True, text=True, timeout=240)
         if proc.returncode != 0:
             raise RuntimeError(f"FFmpeg masterização final falhou: {proc.stderr[-900:]}")
 
@@ -854,7 +861,7 @@ def ensure_web_preview_mp4(master_path: Path) -> Path:
             "-c:v",
             "libx264",
             "-preset",
-            "veryfast",
+            "ultrafast",
             "-crf",
             "28",
             "-maxrate",
@@ -877,7 +884,7 @@ def ensure_web_preview_mp4(master_path: Path) -> Path:
             "+faststart",
             str(tmp_preview),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
         if proc.returncode == 0 and tmp_preview.exists() and tmp_preview.stat().st_size > 5_000:
             tmp_preview.replace(preview_path)
             return preview_path

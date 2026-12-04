@@ -18,8 +18,8 @@ video_spec:
   freeze_end_sec: 1.0               # Quadro final congelado (~1s) com a seta laranja balançando
   apply_clean_color_grade: true     # Curva limpa da Fran (nunca levanta o preto + nitidez 0.15)
   video_codec: "libx264"
-  preset: "medium"
-  crf: 20
+  preset: "superfast"
+  crf: 21
   pixel_format: "yuv420p"
   color_primaries: "bt709"
   color_trc: "bt709"
