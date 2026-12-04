@@ -718,6 +718,13 @@ window.playCardVideo = function (btn) {
   video.preload = "auto";
   video._posterBtn = btn;
   video.addEventListener("error", () => {
+    if (!video._retriedMaster && video.src.includes("preview=1")) {
+      video._retriedMaster = true;
+      video.src = video.src.replace("preview=1&", "").replace("?preview=1", "");
+      video.load();
+      video.play().catch(() => {});
+      return;
+    }
     _detachPairedMusic(video);
     toast("Falha ao carregar o vídeo. Tente clicar em Baixar ou re-renderizar.", true);
   });

@@ -204,9 +204,23 @@ def serve_rendered_video(
         return FileResponse(str(master_path), media_type="video/mp4", filename=master_path.name)
     serve_path = master_path
     if preview:
-        from app.services.editor import ensure_web_preview_mp4
+        preview_path = master_path.with_suffix(".preview.mp4")
+        if (
+            preview_path.exists()
+            and preview_path.stat().st_mtime >= master_path.stat().st_mtime
+            and preview_path.stat().st_size > 10_000
+        ):
+            serve_path = preview_path
+        else:
+            # Never stall browser <video> waiting for FFmpeg: stream master now and warm 480p cache in background
+            import threading
+            from app.services.editor import ensure_web_preview_mp4
 
-        serve_path = ensure_web_preview_mp4(master_path)
+            threading.Thread(
+                target=ensure_web_preview_mp4,
+                args=(master_path,),
+                daemon=True,
+            ).start()
     return FileResponse(
         str(serve_path),
         media_type="video/mp4",
