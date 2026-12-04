@@ -104,6 +104,7 @@ function closeModal(id) {
   if (id === "modal-edit-var") {
     const vid = document.getElementById("edit-var-video");
     if (vid) {
+      _detachPairedMusic(vid);
       try {
         vid.pause();
         vid.removeAttribute("src");
@@ -321,9 +322,13 @@ function renderVariations() {
       const cacheBust = encodeURIComponent(v.updated_at || "");
       const videoSrc = v.video_url ? `${v.video_url}?preview=1&t=${cacheBust}` : "";
       const thumbSrc = v.thumb_url ? `${v.thumb_url}?t=${cacheBust}` : "";
+      const musicPlayUrl =
+        v.audio_mode !== "clean_voice" && v.selected_music && v.selected_music.play_url
+          ? v.selected_music.play_url
+          : "";
 
       const previewInner = v.video_url
-        ? `<button type="button" class="video-poster-btn" data-var-id="${v.id}" data-video-src="${esc(videoSrc)}" data-thumb-src="${esc(thumbSrc)}" onclick="playCardVideo(this)" aria-label="Assistir ${esc(v.piece_name)} ${esc(v.variation_code)}">
+        ? `<button type="button" class="video-poster-btn" data-var-id="${v.id}" data-video-src="${esc(videoSrc)}" data-thumb-src="${esc(thumbSrc)}" data-music-url="${esc(musicPlayUrl)}" onclick="playCardVideo(this)" aria-label="Assistir ${esc(v.piece_name)} ${esc(v.variation_code)}">
              ${thumbSrc ? `<img src="${esc(thumbSrc)}" alt="${esc(v.piece_name)}" loading="lazy" />` : ""}
              <span class="play-circle" aria-hidden="true">&#9654;</span>
            </button>`
@@ -338,7 +343,7 @@ function renderVariations() {
           : "";
 
       return `
-        <article class="var-card">
+        <article class="var-card" data-var-card-id="${v.id}">
           <div class="var-card-head">
             <label class="var-check-wrap">
               <input type="checkbox" ${checked} onchange="toggleVarSelect(${v.id}, this.checked)" />
@@ -585,15 +590,111 @@ function renderAnalytics() {
 /* --- Actions --- */
 window.switchTab = switchTab;
 
+function _detachPairedMusic(videoEl) {
+  if (!videoEl) return;
+  const audio = videoEl._pairedAudio;
+  if (audio) {
+    try {
+      audio.pause();
+      audio.src = "";
+    } catch {
+      // ignore
+    }
+    videoEl._pairedAudio = null;
+  }
+  if (videoEl._pairedCleanup) {
+    try {
+      videoEl._pairedCleanup();
+    } catch {
+      // ignore
+    }
+    videoEl._pairedCleanup = null;
+  }
+}
+
+function _attachPairedMusic(videoEl, musicUrl) {
+  _detachPairedMusic(videoEl);
+  if (!videoEl || !musicUrl) return;
+
+  const audio = new Audio(musicUrl);
+  audio.preload = "auto";
+  audio.loop = true;
+  videoEl._pairedAudio = audio;
+
+  const syncPlay = () => {
+    try {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        audio.currentTime = videoEl.currentTime % audio.duration;
+      } else {
+        audio.currentTime = videoEl.currentTime || 0;
+      }
+      audio.muted = videoEl.muted;
+      audio.volume = videoEl.volume;
+      const p = audio.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch {
+      // ignore
+    }
+  };
+  const syncPause = () => {
+    try {
+      audio.pause();
+    } catch {
+      // ignore
+    }
+  };
+  const syncSeek = () => {
+    try {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        audio.currentTime = videoEl.currentTime % audio.duration;
+      } else {
+        audio.currentTime = videoEl.currentTime || 0;
+      }
+    } catch {
+      // ignore
+    }
+  };
+  const syncEnded = () => {
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+  };
+  const syncVol = () => {
+    audio.muted = videoEl.muted;
+    audio.volume = videoEl.volume;
+  };
+
+  videoEl.addEventListener("play", syncPlay);
+  videoEl.addEventListener("pause", syncPause);
+  videoEl.addEventListener("seeking", syncSeek);
+  videoEl.addEventListener("seeked", syncSeek);
+  videoEl.addEventListener("ended", syncEnded);
+  videoEl.addEventListener("volumechange", syncVol);
+
+  videoEl._pairedCleanup = () => {
+    videoEl.removeEventListener("play", syncPlay);
+    videoEl.removeEventListener("pause", syncPause);
+    videoEl.removeEventListener("seeking", syncSeek);
+    videoEl.removeEventListener("seeked", syncSeek);
+    videoEl.removeEventListener("ended", syncEnded);
+    videoEl.removeEventListener("volumechange", syncVol);
+  };
+}
+
 window.playCardVideo = function (btn) {
   const videoSrc = btn.dataset.videoSrc;
   const thumbSrc = btn.dataset.thumbSrc || "";
+  const musicUrl = btn.dataset.musicUrl || "";
   if (!videoSrc) return;
 
-  // Pause & unload any other active <video> so 100% of VPS bandwidth streams the video you're watching
+  // Pause & unload any other active <video> (+ paired audio) so 100% of bandwidth goes to the current video
   document.querySelectorAll(".var-preview video").forEach((other) => {
     const parent = other.parentElement;
     const savedBtn = other._posterBtn;
+    _detachPairedMusic(other);
     try {
       other.pause();
       other.removeAttribute("src");
@@ -617,8 +718,13 @@ window.playCardVideo = function (btn) {
   video.preload = "auto";
   video._posterBtn = btn;
   video.addEventListener("error", () => {
+    _detachPairedMusic(video);
     toast("Falha ao carregar o vídeo. Tente clicar em Baixar ou re-renderizar.", true);
   });
+
+  if (musicUrl) {
+    _attachPairedMusic(video, musicUrl);
+  }
 
   btn.replaceWith(video);
   const playPromise = video.play();
@@ -683,14 +789,16 @@ window.approveOne = async function (varId, btn) {
   }
 };
 
-function _setEditModalVideo(videoUrl, thumbUrl, autoPlay = false) {
+function _setEditModalVideo(videoUrl, thumbUrl, autoPlay = false, musicUrl = "") {
   const vid = document.getElementById("edit-var-video");
   if (!vid) return;
+  _detachPairedMusic(vid);
   const stamp = Date.now();
   if (videoUrl) {
     vid.src = `${videoUrl}?preview=1&t=${stamp}`;
     if (thumbUrl) vid.poster = `${thumbUrl}?t=${stamp}`;
     else vid.removeAttribute("poster");
+    if (musicUrl) _attachPairedMusic(vid, musicUrl);
     vid.load();
     if (autoPlay) {
       const p = vid.play();
@@ -788,8 +896,9 @@ window.openEditVar = function (varId) {
   const v = state.variations.find((x) => x.id === varId);
   if (!v) return;
 
-  // Pause any playing grid video before opening the studio modal
+  // Pause any playing grid video (+ paired audio) before opening the studio modal
   document.querySelectorAll(".var-preview video").forEach((other) => {
+    _detachPairedMusic(other);
     try {
       other.pause();
     } catch {
@@ -812,7 +921,11 @@ window.openEditVar = function (varId) {
 
   _renderEditSegments(v.piece_id, v.segments || []);
 
-  _setEditModalVideo(v.video_url, v.thumb_url, false);
+  const modalMusicUrl =
+    v.audio_mode !== "clean_voice" && v.selected_music && v.selected_music.play_url
+      ? v.selected_music.play_url
+      : "";
+  _setEditModalVideo(v.video_url, v.thumb_url, false, modalMusicUrl);
   _setEditRenderState(
     "idle",
     v.video_url
@@ -1026,11 +1139,20 @@ window.selectVariationMusic = async function (variationId, trackIdx) {
     stopMusicPreview();
     toast(
       track
-        ? `Música escolhida: ${track.title || track.name || "Faixa TikTok Shop"}`
+        ? `Música escolhida: ${track.title || track.name || "Faixa TikTok Shop"} — tocando preview!`
         : "Música removida (voltará ao automático)."
     );
     closeModal("modal-preview");
     await Promise.all([loadVariations(), loadSchedule()]);
+    if (track) {
+      const cardBtn = document.querySelector(
+        `.var-card[data-var-card-id="${variationId}"] .video-poster-btn`
+      );
+      if (cardBtn) {
+        cardBtn.closest(".var-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        window.playCardVideo(cardBtn);
+      }
+    }
   } catch (err) {
     toast(err.message, true);
   }
@@ -1362,7 +1484,11 @@ document.addEventListener("DOMContentLoaded", async () => {
           "done",
           `✓ Pronto! Novo MP4 renderizado em ${totalSecs}s — assista no player acima.`
         );
-        _setEditModalVideo(updatedVar.video_url, updatedVar.thumb_url, true);
+        const updatedMusicUrl =
+          updatedVar.audio_mode !== "clean_voice" && updatedVar.selected_music && updatedVar.selected_music.play_url
+            ? updatedVar.selected_music.play_url
+            : "";
+        _setEditModalVideo(updatedVar.video_url, updatedVar.thumb_url, true, updatedMusicUrl);
         if (approveBtn) {
           approveBtn.dataset.varId = String(updatedVar.id);
           approveBtn.classList.toggle(

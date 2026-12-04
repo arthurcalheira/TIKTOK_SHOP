@@ -81,7 +81,7 @@ def list_variations(
         q = q.filter(VideoVariation.piece_id == piece_id)
     if status:
         q = q.filter(VideoVariation.status == status)
-    items = q.order_by(VideoVariation.updated_at.desc(), VideoVariation.id.desc()).all()
+    items = q.order_by(VideoVariation.piece_id.asc(), VideoVariation.id.asc()).all()
     return {"variations": [serialize_variation(v, db) for v in items]}
 
 
