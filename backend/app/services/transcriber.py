@@ -161,6 +161,15 @@ def _get_whisper_model():
     return _WHISPER_MODEL_CACHE[cache_key]
 
 
+def unload_whisper_model() -> None:
+    """Releases cached Whisper weights from RAM before heavy FFmpeg rendering on low-RAM VPSes."""
+    import gc
+
+    if _WHISPER_MODEL_CACHE:
+        _WHISPER_MODEL_CACHE.clear()
+        gc.collect()
+
+
 def transcribe_video(
     video_path: Path,
     duration_sec: float,
@@ -198,7 +207,7 @@ def transcribe_video(
                 vad_filter=True,
                 vad_parameters={"min_silence_duration_ms": 500},
                 word_timestamps=True,
-                beam_size=5,
+                beam_size=3,
                 condition_on_previous_text=True,
             )
             for seg in segments:

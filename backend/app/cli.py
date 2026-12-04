@@ -582,6 +582,9 @@ def main(argv: list[str] | None = None) -> int:
                 "manifest_path": str(manifest_path),
             }
             if args.render and touched_piece_ids:
+                from app.services.transcriber import unload_whisper_model
+
+                unload_whisper_model()
                 var_q = db.query(VideoVariation).filter(
                     VideoVariation.piece_id.in_(sorted(touched_piece_ids)),
                     VideoVariation.audio_mode == "clean_voice",
