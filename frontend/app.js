@@ -80,6 +80,18 @@ function openModal(id) {
 }
 
 function closeModal(id) {
+  if (id === "modal-edit-var") {
+    const vid = document.getElementById("edit-var-video");
+    if (vid) {
+      try {
+        vid.pause();
+        vid.removeAttribute("src");
+        vid.load();
+      } catch {
+        // ignore
+      }
+    }
+  }
   document.getElementById(id).classList.add("hidden");
 }
 
@@ -637,9 +649,55 @@ window.approveOne = async function (varId, btn) {
   }
 };
 
+function _setEditModalVideo(videoUrl, thumbUrl, autoPlay = false) {
+  const vid = document.getElementById("edit-var-video");
+  if (!vid) return;
+  const stamp = Date.now();
+  if (videoUrl) {
+    vid.src = `${videoUrl}?t=${stamp}`;
+    if (thumbUrl) vid.poster = `${thumbUrl}?t=${stamp}`;
+    else vid.removeAttribute("poster");
+    vid.load();
+    if (autoPlay) {
+      const p = vid.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    }
+  } else {
+    vid.pause();
+    vid.removeAttribute("src");
+    vid.removeAttribute("poster");
+    vid.load();
+  }
+}
+
+function _setEditRenderState(mode, text) {
+  const overlay = document.getElementById("edit-render-overlay");
+  const overlayText = document.getElementById("edit-render-overlay-text");
+  const statusEl = document.getElementById("edit-render-status");
+  if (overlay) overlay.classList.toggle("hidden", mode !== "loading");
+  if (overlayText && mode === "loading") overlayText.textContent = text;
+  if (statusEl) {
+    statusEl.className = "edit-render-status";
+    if (mode === "loading") statusEl.classList.add("is-loading");
+    else if (mode === "done") statusEl.classList.add("is-done");
+    else if (mode === "error") statusEl.classList.add("is-error");
+    statusEl.innerHTML = text;
+  }
+}
+
 window.openEditVar = function (varId) {
   const v = state.variations.find((x) => x.id === varId);
   if (!v) return;
+
+  // Pause any playing grid video before opening the studio modal
+  document.querySelectorAll(".var-preview video").forEach((other) => {
+    try {
+      other.pause();
+    } catch {
+      // ignore
+    }
+  });
+
   const form = document.getElementById("form-edit-var");
   document.getElementById("edit-var-heading").textContent = `${v.piece_name} · ${v.variation_code}`;
   form.elements.id.value = v.id;
@@ -651,6 +709,21 @@ window.openEditVar = function (varId) {
   form.elements.hashtags.value = (v.hashtags || []).join(" ");
   form.elements.remove_silences.checked = Boolean(v.remove_silences);
   form.elements.subtitles_enabled.checked = Boolean(v.subtitles_enabled);
+
+  _setEditModalVideo(v.video_url, v.thumb_url, false);
+  _setEditRenderState(
+    "idle",
+    v.video_url
+      ? `Edite a chamada ao lado e clique em <strong>Salvar &amp; Re-renderizar MP4</strong> para assistir a nova versão aqui mesmo.`
+      : `Este vídeo ainda não foi renderizado. Clique em <strong>Salvar &amp; Re-renderizar MP4</strong>.`
+  );
+
+  const approveBtn = document.getElementById("btn-edit-modal-approve");
+  if (approveBtn) {
+    approveBtn.dataset.varId = String(v.id);
+    const canApprove = Boolean(v.video_url) && !["scheduled", "delivered", "posted"].includes(v.status);
+    approveBtn.classList.toggle("hidden", !canApprove);
+  }
   openModal("modal-edit-var");
 };
 
@@ -1029,12 +1102,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
-  // Edit Variation Form
+  // Edit Variation Form (live render progress + instant video reload inside modal)
   document.getElementById("form-edit-var").addEventListener("submit", async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
     const shouldRerender = e.submitter && e.submitter.dataset.rerender === "true";
     const varId = Number(form.elements.id.value);
+    const saveBtn = document.getElementById("btn-edit-save-text");
+    const renderBtn = document.getElementById("btn-edit-rerender");
+    const approveBtn = document.getElementById("btn-edit-modal-approve");
     const hashtags = form.elements.hashtags.value
       .split(/\s+/)
       .map((s) => s.trim())
@@ -1051,24 +1127,77 @@ document.addEventListener("DOMContentLoaded", async () => {
       subtitles_enabled: form.elements.subtitles_enabled.checked,
     };
 
+    let timerId = null;
+    const startedAt = Date.now();
+    if (saveBtn) saveBtn.disabled = true;
+    if (renderBtn) renderBtn.disabled = true;
+    if (approveBtn) approveBtn.disabled = true;
+
     try {
       await api(`/api/variations/${varId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+
       if (shouldRerender) {
-        toast("Salvo! Re-renderizando no Estilo D da Fran...");
-        await api(`/api/variations/${varId}/render`, { method: "POST" });
-        toast("MP4 re-renderizado com sucesso!");
+        const updateClock = () => {
+          const secs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+          if (renderBtn) renderBtn.textContent = `Renderizando... ${secs}s`;
+          _setEditRenderState("loading", `Renderizando no Estilo D da Fran... ${secs}s`);
+        };
+        updateClock();
+        timerId = setInterval(updateClock, 1000);
+
+        const updatedVar = await api(`/api/variations/${varId}/render`, { method: "POST" });
+        clearInterval(timerId);
+        timerId = null;
+        const totalSecs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+
+        _setEditRenderState(
+          "done",
+          `✓ Pronto! Novo MP4 renderizado em ${totalSecs}s — assista no player acima.`
+        );
+        _setEditModalVideo(updatedVar.video_url, updatedVar.thumb_url, true);
+        if (approveBtn) {
+          approveBtn.dataset.varId = String(updatedVar.id);
+          approveBtn.classList.toggle(
+            "hidden",
+            ["scheduled", "delivered", "posted"].includes(updatedVar.status)
+          );
+        }
+        toast("Novo MP4 pronto! Assista no player ao lado.");
+        await loadVariations();
       } else {
-        toast("Alterações salvas!");
+        _setEditRenderState(
+          "done",
+          "✓ Texto da legenda/hashtags salvo! (O vídeo MP4 não foi alterado.)"
+        );
+        toast("Texto salvo!");
+        await loadVariations();
       }
-      closeModal("modal-edit-var");
-      await loadVariations();
     } catch (err) {
+      if (timerId) clearInterval(timerId);
+      _setEditRenderState("error", `Erro ao renderizar: ${esc(err.message)}`);
       toast(err.message, true);
+    } finally {
+      if (timerId) clearInterval(timerId);
+      if (saveBtn) saveBtn.disabled = false;
+      if (renderBtn) {
+        renderBtn.disabled = false;
+        renderBtn.textContent = "Salvar & Re-renderizar MP4";
+      }
+      if (approveBtn) approveBtn.disabled = false;
     }
+  });
+
+  // Approve directly from inside the Edit Studio Modal
+  document.getElementById("btn-edit-modal-approve")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const varId = Number(btn.dataset.varId);
+    if (!varId) return;
+    await window.approveOne(varId, btn);
+    closeModal("modal-edit-var");
   });
 
   // Generate Schedule

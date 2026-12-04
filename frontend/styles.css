@@ -1172,6 +1172,113 @@ body.show-safezone .safezone-overlay {
   width: min(820px, 100%);
 }
 
+.modal-studio {
+  width: min(980px, 100%);
+}
+
+.edit-studio-grid {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.edit-video-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+}
+
+.edit-video-frame {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  width: 100%;
+  background: #141211;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+}
+
+.edit-video-frame video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #141211;
+  display: block;
+}
+
+.edit-render-overlay {
+  position: absolute;
+  inset: 0;
+  background: hsla(24, 18%, 10%, 0.82);
+  backdrop-filter: blur(4px);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  z-index: 3;
+}
+
+.edit-render-overlay.hidden {
+  display: none;
+}
+
+.spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid hsla(0, 0%, 100%, 0.24);
+  border-top-color: var(--accent);
+  animation: spin 0.85s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.edit-render-status {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  line-height: 1.4;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--ink-muted);
+}
+
+.edit-render-status.is-loading {
+  background: var(--amber-soft);
+  border-color: var(--amber);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.edit-render-status.is-done {
+  background: var(--sage-soft);
+  border-color: var(--sage);
+  color: var(--sage);
+  font-weight: 600;
+}
+
+.edit-render-status.is-error {
+  background: hsla(4, 72%, 50%, 0.1);
+  border-color: var(--danger);
+  color: var(--danger);
+  font-weight: 500;
+}
+
 .modal-header {
   display: flex;
   align-items: center;
@@ -1331,8 +1438,15 @@ body.show-safezone .safezone-overlay {
   }
   .stats-strip,
   .two-col,
-  .form-grid {
+  .form-grid,
+  .edit-studio-grid {
     grid-template-columns: 1fr;
+  }
+  .edit-video-col {
+    position: static;
+    max-width: 280px;
+    margin: 0 auto;
+    width: 100%;
   }
   .span-2 {
     grid-column: span 1;

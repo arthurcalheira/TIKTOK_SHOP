@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.config import get_settings, load_playbook_rules
-from app.models import Piece, RawAsset, VideoVariation
+from app.models import Piece, RawAsset, VideoVariation, utcnow
 from app.services.fran_graphics import (
     _normalize_ascii,
     is_lower_body_piece,
@@ -615,6 +615,7 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
         var.rendered_duration_sec = final_duration
         var.status = "ready"
         var.error_message = None
+        var.updated_at = utcnow()
         db.commit()
         return var
     except Exception as exc:  # noqa: BLE001

@@ -14,7 +14,7 @@
     href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=20261203c" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261204a" />
 </head>
 <body>
   <!-- Sticky Topbar -->
@@ -291,57 +291,76 @@
 
   <!-- MODAL: EDITAR VÍDEO & RE-RENDER -->
   <div class="modal-backdrop hidden" id="modal-edit-var" role="dialog" aria-modal="true">
-    <div class="modal-card modal-wide">
+    <div class="modal-card modal-studio">
       <div class="modal-header">
         <h2 id="edit-var-heading">Editar Vídeo</h2>
         <button class="icon-close" data-close-modal="modal-edit-var" aria-label="Fechar">&times;</button>
       </div>
-      <form id="form-edit-var" class="form-grid">
-        <input type="hidden" name="id" />
-        <label class="field span-2">
-          <span class="field-label">Gancho Estilo 2 (use | p/ separar: cursiva | DESTAQUE | apoio)</span>
-          <input type="text" name="hook_text" placeholder="parece loja cara | CALÇA ALADIM | tecido fluido" />
-        </label>
-        <label class="field span-2">
-          <span class="field-label">Destaque Estilo D (use | p/ separar: FATO CAIXA ALTA | linha itálica)</span>
-          <input type="text" name="overlay_phrase" placeholder="MODELAGEM PREMIUM | ajusta no corpo sem apertar" />
-        </label>
-        <label class="field">
-          <span class="field-label">CTA Seta Laranja (linha itálica | CARRINHO LARANJA)</span>
-          <input type="text" name="cta_text" placeholder="clica aqui no | CARRINHO LARANJA" />
-        </label>
-        <label class="field">
-          <span class="field-label">Modo de Áudio</span>
-          <select name="audio_mode">
-            <option value="clean_voice">Voz limpa (1,2x · sem música por cima)</option>
-            <option value="mute_for_trending">Mudo (recebe música oficial CreatOK)</option>
-            <option value="auto">Automático</option>
-          </select>
-        </label>
-        <label class="field span-2">
-          <span class="field-label">Legenda do Post no TikTok</span>
-          <textarea name="caption" rows="3"></textarea>
-        </label>
-        <label class="field span-2">
-          <span class="field-label">Hashtags (separadas por espaço)</span>
-          <input type="text" name="hashtags" />
-        </label>
-        <div class="span-2 inline-checks">
-          <label class="checkbox-inline">
-            <input type="checkbox" name="remove_silences" />
-            <span>Cortar silêncios</span>
-          </label>
-          <label class="checkbox-inline">
-            <input type="checkbox" name="subtitles_enabled" />
-            <span>Legendas na tela (Montserrat)</span>
-          </label>
+      <div class="edit-studio-grid">
+        <div class="edit-video-col">
+          <div class="edit-video-frame">
+            <video id="edit-var-video" controls playsinline preload="metadata"></video>
+            <div id="edit-render-overlay" class="edit-render-overlay hidden">
+              <div class="spinner" aria-hidden="true"></div>
+              <strong id="edit-render-overlay-text">Renderizando MP4...</strong>
+              <span style="font-size:11.5px; opacity:0.8">Costuma levar 10–30s</span>
+            </div>
+          </div>
+          <div id="edit-render-status" class="edit-render-status">
+            Edite a chamada ao lado e clique em <strong>Salvar &amp; Re-renderizar MP4</strong> para atualizar o vídeo aqui.
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-edit-modal-approve" style="width:100%">
+            Aprovar &amp; Colocar na Agenda
+          </button>
         </div>
-        <div class="modal-footer span-2">
-          <button type="button" class="btn btn-secondary" data-close-modal="modal-edit-var">Cancelar</button>
-          <button type="submit" class="btn btn-secondary" data-rerender="false">Salvar Texto</button>
-          <button type="submit" class="btn btn-primary" data-rerender="true">Salvar &amp; Re-renderizar MP4</button>
-        </div>
-      </form>
+
+        <form id="form-edit-var" class="form-grid">
+          <input type="hidden" name="id" />
+          <label class="field span-2">
+            <span class="field-label">Gancho Estilo 2 (use | p/ separar: cursiva | DESTAQUE | apoio)</span>
+            <input type="text" name="hook_text" placeholder="parece loja cara | CALÇA ALADIM | tecido fluido" />
+          </label>
+          <label class="field span-2">
+            <span class="field-label">Destaque Estilo D (use | p/ separar: FATO CAIXA ALTA | linha itálica)</span>
+            <input type="text" name="overlay_phrase" placeholder="MODELAGEM PREMIUM | ajusta no corpo sem apertar" />
+          </label>
+          <label class="field">
+            <span class="field-label">CTA Seta Laranja (linha itálica | CARRINHO LARANJA)</span>
+            <input type="text" name="cta_text" placeholder="clica aqui no | CARRINHO LARANJA" />
+          </label>
+          <label class="field">
+            <span class="field-label">Modo de Áudio</span>
+            <select name="audio_mode">
+              <option value="clean_voice">Voz limpa (1,2x · sem música por cima)</option>
+              <option value="mute_for_trending">Mudo (recebe música oficial CreatOK)</option>
+              <option value="auto">Automático</option>
+            </select>
+          </label>
+          <label class="field span-2">
+            <span class="field-label">Legenda do Post no TikTok</span>
+            <textarea name="caption" rows="3"></textarea>
+          </label>
+          <label class="field span-2">
+            <span class="field-label">Hashtags (separadas por espaço)</span>
+            <input type="text" name="hashtags" />
+          </label>
+          <div class="span-2 inline-checks">
+            <label class="checkbox-inline">
+              <input type="checkbox" name="remove_silences" />
+              <span>Cortar silêncios</span>
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" name="subtitles_enabled" />
+              <span>Legendas na tela (Montserrat)</span>
+            </label>
+          </div>
+          <div class="modal-footer span-2">
+            <button type="button" class="btn btn-secondary" data-close-modal="modal-edit-var">Fechar</button>
+            <button type="submit" class="btn btn-secondary" id="btn-edit-save-text" data-rerender="false">Salvar Texto</button>
+            <button type="submit" class="btn btn-primary" id="btn-edit-rerender" data-rerender="true">Salvar &amp; Re-renderizar MP4</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -452,6 +471,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261203c"></script>
+  <script src="/static/app.js?v=20261204a"></script>
 </body>
 </html>
