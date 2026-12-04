@@ -180,15 +180,22 @@ def delete_variation(variation_id: int, db: Session = Depends(get_db)):
 def serve_rendered_video(
     variation_id: int,
     download: bool = False,
+    preview: bool = False,
     db: Session = Depends(get_db),
 ):
     v = db.get(VideoVariation, variation_id)
     if not v or not v.render_path or not Path(v.render_path).exists():
         raise HTTPException(status_code=404, detail="Vídeo renderizado não encontrado.")
+    master_path = Path(v.render_path)
     if download:
-        return FileResponse(v.render_path, media_type="video/mp4", filename=Path(v.render_path).name)
+        return FileResponse(str(master_path), media_type="video/mp4", filename=master_path.name)
+    serve_path = master_path
+    if preview:
+        from app.services.editor import ensure_web_preview_mp4
+
+        serve_path = ensure_web_preview_mp4(master_path)
     return FileResponse(
-        v.render_path,
+        str(serve_path),
         media_type="video/mp4",
         headers={
             "Content-Disposition": "inline",

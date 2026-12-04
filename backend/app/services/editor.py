@@ -609,6 +609,12 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
             text=True,
         )
 
+        # Step 7b: Generate lightweight 480p web preview MP4 (~10x smaller for instant smooth browser playback)
+        try:
+            ensure_web_preview_mp4(final_mp4)
+        except Exception as prev_exc:  # noqa: BLE001
+            logger.warning("Preview web opcional falhou (mantendo master 1080p): %s", prev_exc)
+
         var.render_path = str(final_mp4)
         var.ass_path = str(ass_file)
         var.thumb_path = str(thumb_file) if thumb_file.exists() else None
@@ -629,3 +635,91 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
             f.unlink(missing_ok=True)
         if tmp_dir.exists():
             tmp_dir.rmdir()
+
+
+_PREVIEW_LOCKS: dict[str, Any] = {}
+_PREVIEW_LOCKS_GUARD = None
+
+
+def _get_preview_lock(key: str):
+    import threading
+
+    global _PREVIEW_LOCKS_GUARD
+    if _PREVIEW_LOCKS_GUARD is None:
+        _PREVIEW_LOCKS_GUARD = threading.Lock()
+    with _PREVIEW_LOCKS_GUARD:
+        lock = _PREVIEW_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _PREVIEW_LOCKS[key] = lock
+        return lock
+
+
+def ensure_web_preview_mp4(master_path: Path) -> Path:
+    """
+    Returns a lightweight 480x854 (~900 kbps, 1s keyframes, +faststart) cached MP4
+    for silky-smooth browser playback over VPS HTTP without ever touching the full
+    1080x1920 CRF 20 Master MP4 used for TikTok Shop uploads and downloads.
+    """
+    if not master_path.exists():
+        return master_path
+
+    preview_path = master_path.with_suffix(".preview.mp4")
+    master_mtime = master_path.stat().st_mtime
+    if (
+        preview_path.exists()
+        and preview_path.stat().st_mtime >= master_mtime
+        and preview_path.stat().st_size > 10_000
+    ):
+        return preview_path
+
+    lock = _get_preview_lock(str(master_path.resolve()))
+    with lock:
+        if (
+            preview_path.exists()
+            and preview_path.stat().st_mtime >= master_mtime
+            and preview_path.stat().st_size > 10_000
+        ):
+            return preview_path
+
+        tmp_preview = master_path.with_suffix(".preview.tmp.mp4")
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(master_path),
+            "-vf",
+            "scale=480:-2:flags=fast_bilinear",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "28",
+            "-maxrate",
+            "1200k",
+            "-bufsize",
+            "2400k",
+            "-pix_fmt",
+            "yuv420p",
+            "-g",
+            "30",
+            "-keyint_min",
+            "30",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "96k",
+            "-ac",
+            "2",
+            "-movflags",
+            "+faststart",
+            str(tmp_preview),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        if proc.returncode == 0 and tmp_preview.exists() and tmp_preview.stat().st_size > 5_000:
+            tmp_preview.replace(preview_path)
+            return preview_path
+        tmp_preview.unlink(missing_ok=True)
+        logger.warning("Fallback para master MP4 (preview 480p falhou): %s", proc.stderr[-300:])
+        return master_path

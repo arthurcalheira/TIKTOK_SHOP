@@ -104,38 +104,66 @@ app.add_middleware(
 )
 
 
-@app.middleware("http")
-async def optional_basic_auth(request: Request, call_next):
-    """Protects the Web Panel and API when PANEL_PASSWORD is configured (recommended on a VPS)."""
-    s = get_settings()
-    if not s.panel_password or request.url.path in ("/api/health", "/api/delivery/tiktok/callback"):
-        return await call_next(request)
+class StudioASGIMiddleware:
+    """
+    Pure ASGI middleware (zero BaseHTTPMiddleware stream-buffering overhead so
+    HTTP 206 MP4 Range streaming stays fast and stall-free).
+    Handles optional Basic Auth and no-cache headers for frontend assets.
+    """
 
-    auth_header = request.headers.get("Authorization", "")
-    if auth_header.startswith("Basic "):
-        try:
-            decoded = base64.b64decode(auth_header.split(" ", 1)[1]).decode("utf-8")
-            user, pwd = decoded.split(":", 1)
-            if secrets.compare_digest(user, s.panel_username) and secrets.compare_digest(
-                pwd, s.panel_password
-            ):
-                return await call_next(request)
-        except Exception:  # noqa: BLE001
-            pass
+    def __init__(self, asgi_app):
+        self.app = asgi_app
 
-    return Response(
-        status_code=401,
-        headers={"WWW-Authenticate": 'Basic realm="Fran TikTok Shop Studio"'},
-        content="Autenticação necessária.",
-    )
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
 
-@app.middleware("http")
-async def no_cache_frontend(request: Request, call_next):
-    response = await call_next(request)
-    if request.url.path == "/" or request.url.path.startswith("/static/"):
-        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-        response.headers["Pragma"] = "no-cache"
-    return response
+        path = scope.get("path", "")
+        s = get_settings()
+
+        if s.panel_password and path not in ("/api/health", "/api/delivery/tiktok/callback"):
+            headers_dict = {k.lower(): v for k, v in scope.get("headers", [])}
+            auth_raw = headers_dict.get(b"authorization", b"").decode("latin-1", errors="ignore")
+            authorized = False
+            if auth_raw.startswith("Basic "):
+                try:
+                    decoded = base64.b64decode(auth_raw.split(" ", 1)[1]).decode("utf-8")
+                    user, pwd = decoded.split(":", 1)
+                    authorized = secrets.compare_digest(user, s.panel_username) and secrets.compare_digest(
+                        pwd, s.panel_password
+                    )
+                except Exception:  # noqa: BLE001
+                    authorized = False
+            if not authorized:
+                resp = Response(
+                    status_code=401,
+                    headers={"WWW-Authenticate": 'Basic realm="Fran TikTok Shop Studio"'},
+                    content="Autenticação necessária.",
+                )
+                await resp(scope, receive, send)
+                return
+
+        if path == "/" or path.startswith("/static/"):
+            async def send_no_cache(message):
+                if message["type"] == "http.response.start":
+                    raw_headers = [
+                        (k, v)
+                        for k, v in message.get("headers", [])
+                        if k.lower() not in (b"cache-control", b"pragma")
+                    ]
+                    raw_headers.append((b"cache-control", b"no-store, no-cache, must-revalidate, max-age=0"))
+                    raw_headers.append((b"pragma", b"no-cache"))
+                    message = {**message, "headers": raw_headers}
+                await send(message)
+
+            await self.app(scope, receive, send_no_cache)
+            return
+
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(StudioASGIMiddleware)
 
 
 app.include_router(drive.router)

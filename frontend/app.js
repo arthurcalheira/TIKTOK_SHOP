@@ -298,7 +298,7 @@ function renderVariations() {
         : "Sem carrinho vinculado";
 
       const cacheBust = encodeURIComponent(v.updated_at || "");
-      const videoSrc = v.video_url ? `${v.video_url}?t=${cacheBust}` : "";
+      const videoSrc = v.video_url ? `${v.video_url}?preview=1&t=${cacheBust}` : "";
       const thumbSrc = v.thumb_url ? `${v.thumb_url}?t=${cacheBust}` : "";
 
       const previewInner = v.video_url
@@ -654,7 +654,7 @@ function _setEditModalVideo(videoUrl, thumbUrl, autoPlay = false) {
   if (!vid) return;
   const stamp = Date.now();
   if (videoUrl) {
-    vid.src = `${videoUrl}?t=${stamp}`;
+    vid.src = `${videoUrl}?preview=1&t=${stamp}`;
     if (thumbUrl) vid.poster = `${thumbUrl}?t=${stamp}`;
     else vid.removeAttribute("poster");
     vid.load();
