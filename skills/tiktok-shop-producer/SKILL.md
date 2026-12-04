@@ -139,7 +139,7 @@ Gere um arquivo JSON (ex: `data/work/edit_plan.json`) obedecendo rigorosamente o
   - **V1:** Melhor versão principal (`talking_head` com `clean_voice` se houver fala, ou `visual_tryon` completo com `mute_for_trending` se for silencioso).
   - **V2:** Se houver takes visuais sem fala, `visual_tryon` curto (8–12s, `mute_for_trending`); se a peça só tiver vídeo falado, `problem_solution` ou `talking_head` curto (12–18s, `clean_voice`, começando direto no ponto mais forte da fala + gancho diferente).
   - **V3:** Ângulo alternativo (`detail_closeup` se houver take visual sem fala, ou `talking_head` focado em tecido/acabamento/caimento com `clean_voice` se for falado).
-- **Hook em 0.0s (sem pose parada):** sempre cortar lixo inicial (ajuste de celular, silêncio, entrada no quadro, "oi gente", pose parada para capa).
+- **Hook em 0.0s (sem pose parada) & Final com Frase Completa:** sempre cortar lixo inicial (ajuste de celular, silêncio, entrada no quadro, "oi gente", pose parada para capa) — **E SEMPRE terminar segmentos falados no final de uma frase completa** (conferindo `transcript_text`), nunca no meio de uma frase ou palavra! O motor FFmpeg também protege automaticamente contra cortes no meio da voz e adiciona fade suave no encerramento.
 - **Proteção da Voz da Fran:** vídeos `clean_voice` (falados) NUNCA recebem música da biblioteca CreatOK por cima da fala; apenas vídeos `mute_for_trending` (visuais sem fala) recebem `selected_music` automática.
 - **Feedback Loop:** sempre priorize os padrões que apareceram como vencedores em `analytics_summary.json`!
 

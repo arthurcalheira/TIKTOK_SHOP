@@ -240,11 +240,15 @@ def prepare_asset(
     asset.is_hdr = probe.is_hdr
     asset.has_audio = probe.has_audio
 
+    piece = db.get(Piece, asset.piece_id)
+    piece_label = piece.name if piece else f"Piece {asset.piece_id}"
+
     tr = transcribe_video(
         local,
         duration_sec=probe.duration_sec,
         has_audio=probe.has_audio,
         enable_whisper=enable_whisper,
+        context_hint=piece.name if piece else None,
     )
     asset.transcript_text = tr.text
     asset.words_json = serialize_words(tr.words)
@@ -252,8 +256,6 @@ def prepare_asset(
     asset.has_speech = tr.has_speech
     asset.speech_ratio = tr.speech_ratio
 
-    piece = db.get(Piece, asset.piece_id)
-    piece_label = piece.name if piece else f"Piece {asset.piece_id}"
     hdr_tag = "HDR" if probe.is_hdr else "SDR"
     mode_tag = "FALADO" if tr.has_speech else "VISUAL"
     header = (

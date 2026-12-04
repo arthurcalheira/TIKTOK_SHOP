@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import textwrap
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,6 +8,51 @@ from typing import Any
 
 from app.config import load_playbook_rules
 from app.services.fran_graphics import strip_emojis
+
+# Recurring Whisper PT-BR misspellings in Brazilian women's fashion + Fran's official spelling rules
+_PTBR_FASHION_WORD_FIXES: dict[str, str] = {
+    "petite": "Petit",
+    "petit": "Petit",
+    "barrel": "Ballon",
+    "barril": "Ballon",
+    "balon": "Ballon",
+    "ballon": "Ballon",
+    "tiktok": "TikTok",
+    "tiktoc": "TikTok",
+    "tiquetoc": "TikTok",
+    "tique-toque": "TikTok",
+    "tic-toc": "TikTok",
+    "vizcose": "viscose",
+    "biscose": "viscose",
+    "aladinho": "Aladim",
+    "aladin": "Aladim",
+    "aladim": "Aladim",
+    "quimono": "kimono",
+    "caímento": "caimento",
+    "alfaiatária": "alfaiataria",
+    "elastâno": "elastano",
+    "poliester": "poliéster",
+    "tricot": "tricô",
+    "trico": "tricô",
+}
+
+
+def normalize_ptbr_fashion_word(raw_word: str) -> str:
+    """Preserves leading/trailing punctuation while fixing common Whisper PT-BR fashion errors."""
+    cleaned = strip_emojis(raw_word or "").strip()
+    if not cleaned:
+        return ""
+    m = re.match(r"^([^\wÀ-ÿ]*)(.+?)([^\wÀ-ÿ]*)$", cleaned)
+    if not m:
+        return cleaned
+    prefix, core, suffix = m.groups()
+    replacement = _PTBR_FASHION_WORD_FIXES.get(core.lower())
+    if replacement:
+        # Preserve ALL CAPS if original token was all caps
+        if core.isupper() and len(core) > 1:
+            replacement = replacement.upper()
+        return f"{prefix}{replacement}{suffix}"
+    return cleaned
 
 
 @dataclass
@@ -49,7 +95,7 @@ def map_words_to_output_timeline(
 ) -> list[dict[str, Any]]:
     """
     Projects original word timestamps through jump cuts, silence removal, and speed scaling (e.g. 1.2x)
-    onto the final output timeline.
+    onto the final output timeline, applying Fran's PT-BR fashion spelling normalizations.
     """
     mapped: list[dict[str, Any]] = []
     for seg in timeline:
@@ -64,11 +110,14 @@ def map_words_to_output_timeline(
             clipped_e = min(we, seg.src_end)
             if clipped_e - clipped_s < 0.03:
                 continue
+            token = normalize_ptbr_fashion_word(str(w["word"]))
+            if not token:
+                continue
             out_s = seg.out_start + (clipped_s - seg.src_start) / speed
             out_e = seg.out_start + (clipped_e - seg.src_start) / speed
             mapped.append(
                 {
-                    "word": str(w["word"]).strip(),
+                    "word": token,
                     "start": round(out_s, 3),
                     "end": round(max(out_e, out_s + 0.06), 3),
                 }

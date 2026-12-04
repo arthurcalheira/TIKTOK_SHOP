@@ -107,9 +107,9 @@ formats:
     max_duration_sec: 45
     audio_mode: "clean_voice"         # loudnorm + filtro leve, sem trilha embutida, velocidade 1,2x
     remove_silences: true
-    silence_threshold_db: -34
-    min_silence_duration_sec: 0.30
-    silence_pad_sec: 0.08
+    silence_threshold_db: -38
+    min_silence_duration_sec: 0.55
+    silence_pad_sec: 0.18
     subtitles_enabled: true
     micro_zoom_steps: [1.0, 1.06]
   visual_tryon:

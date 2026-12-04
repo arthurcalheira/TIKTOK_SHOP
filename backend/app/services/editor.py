@@ -39,42 +39,188 @@ def _escape_ffmpeg_path(path: Path) -> str:
     return raw.replace(":", "\\:").replace("'", "\\'")
 
 
+def _load_asset_words(asset: RawAsset) -> list[dict[str, Any]]:
+    if not asset.words_json:
+        return []
+    try:
+        raw = json.loads(asset.words_json)
+        if not isinstance(raw, list):
+            return []
+        return sorted(
+            [w for w in raw if isinstance(w, dict) and "start" in w and "end" in w],
+            key=lambda w: float(w["start"]),
+        )
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _snap_segments_to_speech_boundaries(
+    raw_segments: list[dict[str, Any]],
+    assets_map: dict[int, RawAsset],
+    audio_mode: str,
+    max_sentence_extend_sec: float = 2.6,
+) -> list[dict[str, Any]]:
+    """
+    Protects Fran's voice on talking videos by ensuring cuts NEVER slice mid-word
+    or cut off mid-sentence at the end of a segment:
+      - Start boundary: if start_sec lands inside a spoken word, pulls back to word_start - 0.14s.
+      - End boundary: extends past any mid-word cut, and scans forward (up to max_sentence_extend_sec)
+        to the next natural sentence end (. ! ? …) or >= 0.35s speech pause + 0.24s breathing tail.
+    """
+    if audio_mode != "clean_voice":
+        return raw_segments
+
+    snapped: list[dict[str, Any]] = []
+    for seg in raw_segments:
+        asset = assets_map.get(int(seg["asset_id"]))
+        if not asset:
+            snapped.append(seg)
+            continue
+        words = _load_asset_words(asset)
+        if not words:
+            snapped.append(seg)
+            continue
+
+        dur = float(asset.duration_sec or seg["end_sec"])
+        seg_s = float(seg["start_sec"])
+        seg_e = float(seg["end_sec"])
+
+        # 1. Never start mid-word: pull back slightly if seg_s falls inside a word
+        for w in words:
+            ws, we = float(w["start"]), float(w["end"])
+            if ws < seg_s < we:
+                seg_s = max(0.0, ws - 0.14)
+                break
+            if ws >= seg_s:
+                # If a word starts right after seg_s with <0.08s lead-in, give a tiny breathing cushion
+                if 0.0 <= ws - seg_s < 0.08:
+                    seg_s = max(0.0, ws - 0.12)
+                break
+
+        # 2. Never cut off mid-word or mid-sentence at the end
+        # Find the last word that starts before seg_e
+        last_idx = -1
+        for i, w in enumerate(words):
+            if float(w["start"]) < seg_e:
+                last_idx = i
+            else:
+                break
+
+        if last_idx >= 0:
+            chosen_idx = last_idx
+            # Check if chosen word is already a clean sentence end or followed by a natural pause
+            def _is_clean_end(idx: int) -> bool:
+                token = str(words[idx].get("word", "")).strip()
+                if token and token[-1] in ".!?…":
+                    return True
+                if idx + 1 >= len(words):
+                    return True
+                gap = float(words[idx + 1]["start"]) - float(words[idx]["end"])
+                return gap >= 0.35
+
+            if not _is_clean_end(chosen_idx):
+                limit_ts = min(dur, seg_e + max_sentence_extend_sec)
+                for j in range(chosen_idx + 1, len(words)):
+                    if float(words[j]["end"]) > limit_ts:
+                        break
+                    chosen_idx = j
+                    if _is_clean_end(j):
+                        break
+
+            # Add natural 0.24s breathing tail (without overlapping the next word if one starts immediately)
+            chosen_end = float(words[chosen_idx]["end"])
+            if chosen_idx + 1 < len(words):
+                next_start = float(words[chosen_idx + 1]["start"])
+                tail = min(0.24, max(0.08, (next_start - chosen_end) * 0.65))
+            else:
+                tail = 0.28
+            seg_e = min(dur, max(seg_e, chosen_end + tail))
+
+        snapped.append(
+            {
+                **seg,
+                "start_sec": round(max(0.0, seg_s), 3),
+                "end_sec": round(min(dur, max(seg_s + 0.3, seg_e)), 3),
+            }
+        )
+    return snapped
+
+
 def _expand_segments_with_silence_removal(
     raw_segments: list[dict[str, Any]],
     assets_map: dict[int, RawAsset],
     remove_silences: bool,
-    pad_sec: float = 0.08,
+    pad_sec: float = 0.18,
+    min_pause_sec: float = 0.55,
     allow_zoom: bool = True,
 ) -> list[dict[str, Any]]:
-    """Splits segments into speech-active sub-segments when remove_silences=True."""
+    """
+    Splits segments into speech-active sub-segments when remove_silences=True.
+    When word timestamps exist, builds speech phrases directly from words so it is
+    mathematically impossible to chop Fran's voice mid-syllable; only dead pauses
+    >= min_pause_sec between words are removed, with generous lead-in & breathing tail.
+    """
     if not remove_silences:
         return raw_segments
 
     expanded: list[dict[str, Any]] = []
     for seg in raw_segments:
         asset = assets_map.get(int(seg["asset_id"]))
-        if not asset or not asset.silences_json:
-            expanded.append(seg)
-            continue
-        silences = json.loads(asset.silences_json)
-        if not silences:
+        if not asset:
             expanded.append(seg)
             continue
 
-        dur = asset.duration_sec or float(seg["end_sec"])
-        active = compute_speech_intervals(dur, silences, pad_sec=pad_sec)
+        dur = float(asset.duration_sec or seg["end_sec"])
         seg_s = float(seg["start_sec"])
         seg_e = float(seg["end_sec"])
         base_zoom = float(seg.get("zoom", 1.0)) if allow_zoom else 1.0
+
+        words = _load_asset_words(asset)
+        active: list[tuple[float, float]] = []
+
+        if words:
+            seg_words = [w for w in words if float(w["end"]) > seg_s and float(w["start"]) < seg_e]
+            if not seg_words:
+                expanded.append(seg)
+                continue
+
+            lead_pad = max(0.14, pad_sec)
+            tail_pad = max(0.22, pad_sec + 0.04)
+            phrase_s = max(seg_s, float(seg_words[0]["start"]) - lead_pad)
+            phrase_e = min(seg_e, float(seg_words[0]["end"]) + tail_pad)
+
+            for w in seg_words[1:]:
+                ws = float(w["start"])
+                we = float(w["end"])
+                raw_gap = ws - (phrase_e - tail_pad)
+                if raw_gap >= min_pause_sec:
+                    active.append((round(phrase_s, 3), round(min(seg_e, phrase_e), 3)))
+                    phrase_s = max(seg_s, ws - lead_pad)
+                    phrase_e = min(seg_e, we + tail_pad)
+                else:
+                    phrase_e = max(phrase_e, min(seg_e, we + tail_pad))
+            active.append((round(phrase_s, 3), round(min(seg_e, phrase_e), 3)))
+        elif asset.silences_json:
+            silences = [
+                s for s in json.loads(asset.silences_json)
+                if float(s.get("duration", 0.0)) >= min_pause_sec
+            ]
+            if not silences:
+                expanded.append(seg)
+                continue
+            active = compute_speech_intervals(dur, silences, pad_sec=max(0.18, pad_sec))
+        else:
+            expanded.append(seg)
+            continue
 
         sub_count = 0
         for act_s, act_e in active:
             cs = max(seg_s, act_s)
             ce = min(seg_e, act_e)
-            if ce - cs >= 0.3:
+            if ce - cs >= 0.35:
                 # Subtle pattern-interrupt micro-zoom across jump cuts (disabled on pants/skirts!)
                 if allow_zoom:
-                    z = base_zoom if sub_count % 2 == 0 else min(1.07, round(base_zoom + 0.035, 3))
+                    z = base_zoom if sub_count % 2 == 0 else min(1.06, round(base_zoom + 0.03, 3))
                 else:
                     z = 1.0
                 expanded.append(
@@ -212,23 +358,31 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
         if _needs_stronger_shadow(piece_name, var.title or ""):
             shadow_k = max(shadow_k, 1.5)
 
-        fmt_cfg = (rules.get("formats") or {}).get(var.format_type) or {}
-        pad_sec = float(fmt_cfg.get("silence_pad_sec", 0.08))
-        segments = _expand_segments_with_silence_removal(
-            raw_segments,
-            assets_map=assets_map,
-            remove_silences=bool(var.remove_silences),
-            pad_sec=pad_sec,
-            allow_zoom=not lower_body,
-        )
-
-        # Resolve effective audio mode & speed (Fran's rule: 1.2x on talking videos, 1.0x on silent visuals)
+        # Resolve effective audio mode & speed FIRST so speech-boundary snapping protects clean_voice cuts
         audio_mode = var.audio_mode
         if audio_mode == "auto":
-            has_any_speech = any(assets_map[int(s["asset_id"])].has_speech for s in segments)
+            has_any_speech = any(assets_map[int(s["asset_id"])].has_speech for s in raw_segments)
             audio_mode = "clean_voice" if has_any_speech else "mute_for_trending"
         seg_speed = talking_speed if audio_mode == "clean_voice" else visual_speed
         seg_speed = min(1.35, max(0.8, seg_speed))
+
+        fmt_cfg = (rules.get("formats") or {}).get(var.format_type) or {}
+        pad_sec = float(fmt_cfg.get("silence_pad_sec", 0.18))
+        min_pause_sec = float(fmt_cfg.get("min_silence_duration_sec", 0.55))
+
+        snapped_segments = _snap_segments_to_speech_boundaries(
+            raw_segments,
+            assets_map=assets_map,
+            audio_mode=audio_mode,
+        )
+        segments = _expand_segments_with_silence_removal(
+            snapped_segments,
+            assets_map=assets_map,
+            remove_silences=bool(var.remove_silences),
+            pad_sec=pad_sec,
+            min_pause_sec=min_pause_sec,
+            allow_zoom=not lower_body,
+        )
 
         # Step 1: Render each normalized segment clip cleanly
         seg_files: list[Path] = []
@@ -273,6 +427,13 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
                 if abs(seg_speed - 1.0) > 0.01:
                     af_parts.append(f"atempo={seg_speed:.4f}")
                 af_parts.append("aresample=async=1")
+                # Smooth micro-fades eliminate clicks on jump cuts and prevent abrupt ending chops
+                if out_dur > 0.25:
+                    fade_in_d = 0.025
+                    fade_out_d = 0.09 if idx == len(segments) - 1 else 0.035
+                    fade_out_st = max(fade_in_d + 0.05, out_dur - fade_out_d)
+                    af_parts.append(f"afade=t=in:st=0:d={fade_in_d:.3f}")
+                    af_parts.append(f"afade=t=out:st={fade_out_st:.3f}:d={fade_out_d:.3f}")
                 cmd += [
                     "-vf",
                     vf,

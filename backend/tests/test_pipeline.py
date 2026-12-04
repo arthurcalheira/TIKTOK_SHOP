@@ -944,3 +944,79 @@ def test_split_multi_piece_folder_and_drive_resync_protection(db_session, tmp_pa
     db_session.refresh(container)
     assert container.status == "discovered"
     assert "Silva Braz" in [p["piece_name"] for p in get_unplanned_pieces(db_session)]
+
+
+def test_speech_safe_cuts_sentence_snapping_and_ptbr_subtitles(db_session):
+    """Ensures talking cuts never clip mid-word, endings complete the sentence, and fashion typos are fixed."""
+    from app.services.editor import (
+        _expand_segments_with_silence_removal,
+        _snap_segments_to_speech_boundaries,
+    )
+    from app.services.subtitles import normalize_ptbr_fashion_word
+
+    piece = Piece(name="Calça Aladim", slug="calca-aladim")
+    db_session.add(piece)
+    db_session.flush()
+
+    words = [
+        {"word": "Olha", "start": 1.0, "end": 1.3},
+        {"word": "essa", "start": 1.35, "end": 1.6},
+        {"word": "calça", "start": 1.65, "end": 2.0},
+        {"word": "aladinho", "start": 2.05, "end": 2.5},
+        {"word": "de", "start": 2.55, "end": 2.7},
+        {"word": "vizcose.", "start": 2.75, "end": 3.2},
+        # 1.2s genuine dead pause here (3.2 -> 4.4)
+        {"word": "Ela", "start": 4.4, "end": 4.65},
+        {"word": "veste", "start": 4.7, "end": 5.05},
+        {"word": "super", "start": 5.1, "end": 5.45},
+        {"word": "bem", "start": 5.5, "end": 5.8},
+        {"word": "no", "start": 5.85, "end": 6.0},
+        {"word": "corpo!", "start": 6.05, "end": 6.5},
+    ]
+    asset = RawAsset(
+        piece_id=piece.id,
+        drive_file_id="df_speech_safe_1",
+        filename="IMG_TALK.MOV",
+        media_type="video",
+        duration_sec=8.0,
+        has_audio=True,
+        has_speech=True,
+        words_json=json.dumps(words),
+        # Simulate aggressive legacy silencedetect that falsely flagged 1.5..1.8 right inside speech!
+        silences_json=json.dumps([{"start": 1.5, "end": 1.85, "duration": 0.35}]),
+        status="prepared",
+    )
+    db_session.add(asset)
+    db_session.commit()
+
+    assets_map = {asset.id: asset}
+
+    # 1. Segment starts mid-word (1.15 inside "Olha" 1.0..1.3) and ends mid-sentence (5.2 inside "super" before "bem no corpo!")
+    raw_segs = [{"asset_id": asset.id, "start_sec": 1.15, "end_sec": 5.2, "zoom": 1.0}]
+    snapped = _snap_segments_to_speech_boundaries(raw_segs, assets_map, audio_mode="clean_voice")
+    assert snapped[0]["start_sec"] <= 1.0  # Pulled back before "Olha"
+    assert snapped[0]["end_sec"] >= 6.5    # Extended to complete "...no corpo!" + breathing tail
+
+    # 2. Word-shielded silence removal ignores the false 1.5..1.85 silence inside speech,
+    #    and ONLY splits on the real 1.2s pause (3.2 -> 4.4) with generous breathing padding!
+    expanded = _expand_segments_with_silence_removal(
+        snapped,
+        assets_map=assets_map,
+        remove_silences=True,
+        pad_sec=0.18,
+        min_pause_sec=0.55,
+        allow_zoom=False,
+    )
+    assert len(expanded) == 2
+    assert expanded[0]["start_sec"] <= 1.0
+    assert expanded[0]["end_sec"] >= 3.35   # Includes "vizcose." + tail
+    assert expanded[1]["start_sec"] <= 4.26 # Includes lead-in before "Ela"
+    assert expanded[1]["end_sec"] >= 6.65   # Includes "corpo!" + tail
+
+    # 3. PT-BR fashion subtitle normalizer fixes recurring Whisper mistakes while preserving punctuation
+    assert normalize_ptbr_fashion_word("vizcose.") == "viscose."
+    assert normalize_ptbr_fashion_word("aladinho,") == "Aladim,"
+    assert normalize_ptbr_fashion_word("petite") == "Petit"
+    assert normalize_ptbr_fashion_word("barrel!") == "Ballon!"
+    assert normalize_ptbr_fashion_word("tique-toque") == "TikTok"
+

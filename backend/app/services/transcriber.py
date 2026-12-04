@@ -45,12 +45,22 @@ def extract_wav(video_path: Path, wav_path: Path) -> bool:
     return proc.returncode == 0 and wav_path.exists() and wav_path.stat().st_size > 100
 
 
+FRAN_FASHION_WHISPER_PROMPT = (
+    "Fran Calheira, moda feminina, TikTok Shop Brasil, carrinho laranja, provador real, "
+    "caimento, modelagem, tecido fluido, alfaiataria, viscose, linho, elastano, poliéster, "
+    "algodão, tricô, forro, decote, babado, drapeado, fenda, cintura alta, cós, bolso, "
+    "calça Aladim, pantalona, wide leg, Petit, Ballon, kimono, conjunto, vestido midi, "
+    "vestido longo, saia, short, cropped, blazer, cardigan, regata, off-white, manteiga, "
+    "bege, caramelo, marrom, preto, azul, Silvia Braz."
+)
+
+
 def detect_silences(
     media_path: Path,
-    threshold_db: float = -34.0,
-    min_duration_sec: float = 0.32,
+    threshold_db: float = -38.0,
+    min_duration_sec: float = 0.55,
 ) -> list[dict[str, float]]:
-    """Uses FFmpeg silencedetect to locate silence intervals in seconds."""
+    """Uses FFmpeg silencedetect to locate genuine dead pauses without cutting soft syllable endings."""
     cmd = [
         "ffmpeg",
         "-hide_banner",
@@ -89,10 +99,10 @@ def detect_silences(
 def compute_speech_intervals(
     duration_sec: float,
     silences: list[dict[str, float]],
-    pad_sec: float = 0.08,
-    min_segment_sec: float = 0.25,
+    pad_sec: float = 0.18,
+    min_segment_sec: float = 0.30,
 ) -> list[tuple[float, float]]:
-    """Inverts silence intervals into speech/active intervals with natural breathing padding."""
+    """Inverts silence intervals into speech/active intervals with generous natural breathing padding."""
     if duration_sec <= 0:
         return []
     if not silences:
@@ -109,10 +119,10 @@ def compute_speech_intervals(
     if duration_sec - cursor >= min_segment_sec:
         active.append((round(cursor, 3), round(duration_sec, 3)))
 
-    # Merge overlapping or tiny-gap intervals
+    # Merge overlapping or tiny-gap intervals (<0.24s) so speech never sounds choppy
     merged: list[tuple[float, float]] = []
     for start, end in active:
-        if merged and start - merged[-1][1] <= 0.12:
+        if merged and start - merged[-1][1] <= 0.24:
             merged[-1] = (merged[-1][0], max(merged[-1][1], end))
         else:
             merged.append((start, end))
@@ -139,6 +149,7 @@ def transcribe_video(
     duration_sec: float,
     has_audio: bool,
     enable_whisper: bool | None = None,
+    context_hint: str | None = None,
 ) -> TranscriptionResult:
     """Extracts audio, detects silences, and runs local faster-whisper word-level transcription."""
     settings = get_settings()
@@ -158,12 +169,18 @@ def transcribe_video(
     if use_whisper:
         try:
             model = _get_whisper_model()
+            prompt = FRAN_FASHION_WHISPER_PROMPT
+            if context_hint and context_hint.strip():
+                prompt = f"{prompt} Peça mostrada neste vídeo: {context_hint.strip()}."
             segments, _info = model.transcribe(
                 str(wav_path),
                 language=settings.whisper_language,
+                initial_prompt=prompt,
                 vad_filter=True,
+                vad_parameters={"min_silence_duration_ms": 500},
                 word_timestamps=True,
-                beam_size=3,
+                beam_size=5,
+                condition_on_previous_text=True,
             )
             for seg in segments:
                 seg_text = (seg.text or "").strip()

@@ -188,6 +188,15 @@ def main(argv: list[str] | None = None) -> int:
         help="Mantém variações antigas misturadas da pasta original (padrão: limpa as não postadas)",
     )
 
+    # retranscribe
+    p_rt = sub.add_parser(
+        "retranscribe",
+        help="Re-transcreve vídeos falados com Whisper medium + glossário de moda BR e opcionalmente re-renderiza",
+    )
+    p_rt.add_argument("--piece", default=None, help="Filtrar por nome parcial de peça")
+    p_rt.add_argument("--render", action="store_true", help="Re-renderiza as variações faladas com novas legendas e cortes suaves")
+    p_rt.add_argument("--workers", type=int, default=2, help="Renderizações paralelas (padrão 2)")
+
     # analytics-summary
     sub.add_parser("analytics-summary", help="Gera e imprime analytics_summary.json para o Feedback Loop")
 
@@ -490,6 +499,77 @@ def main(argv: list[str] | None = None) -> int:
                 clear_old_variations=not bool(args.keep_old_variations),
             )
             _print_json(res)
+            return 0
+
+        if args.command == "retranscribe":
+            from app.models import RawAsset
+            from app.services.transcriber import serialize_silences, serialize_words, transcribe_video
+
+            q = db.query(RawAsset).filter(
+                RawAsset.media_type == "video",
+                RawAsset.has_speech.is_(True),
+                RawAsset.local_path.isnot(None),
+            )
+            piece_ids_filter: list[int] | None = None
+            if args.piece:
+                matches = db.query(Piece).filter(Piece.name.ilike(f"%{args.piece.strip()}%")).all()
+                piece_ids_filter = [p.id for p in matches]
+                q = q.filter(RawAsset.piece_id.in_(piece_ids_filter or [-1]))
+
+            targets = q.order_by(RawAsset.piece_id.asc(), RawAsset.id.asc()).all()
+            updated_assets: list[dict] = []
+            retranscribe_errors: list[dict] = []
+            touched_piece_ids: set[int] = set()
+
+            for asset in targets:
+                local = Path(asset.local_path)
+                if not local.exists():
+                    continue
+                piece = db.get(Piece, asset.piece_id)
+                try:
+                    tr = transcribe_video(
+                        local,
+                        duration_sec=float(asset.duration_sec or 0.0),
+                        has_audio=bool(asset.has_audio),
+                        enable_whisper=True,
+                        context_hint=piece.name if piece else None,
+                    )
+                    asset.transcript_text = tr.text
+                    asset.words_json = serialize_words(tr.words)
+                    asset.silences_json = serialize_silences(tr.silences)
+                    asset.has_speech = tr.has_speech
+                    asset.speech_ratio = tr.speech_ratio
+                    db.commit()
+                    touched_piece_ids.add(asset.piece_id)
+                    updated_assets.append(
+                        {
+                            "asset_id": asset.id,
+                            "piece_name": piece.name if piece else f"Peça #{asset.piece_id}",
+                            "filename": asset.filename,
+                            "words": len(tr.words),
+                        }
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    retranscribe_errors.append({"asset_id": asset.id, "error": str(exc)})
+
+            manifest_path = write_manifest(db)
+            out: dict = {
+                "retranscribed_count": len(updated_assets),
+                "assets": updated_assets,
+                "errors": retranscribe_errors,
+                "manifest_path": str(manifest_path),
+            }
+            if args.render and touched_piece_ids:
+                var_q = db.query(VideoVariation).filter(
+                    VideoVariation.piece_id.in_(sorted(touched_piece_ids)),
+                    VideoVariation.audio_mode == "clean_voice",
+                )
+                var_ids = [v.id for v in var_q.order_by(VideoVariation.id.asc()).all()]
+                rendered, render_errors = _render_ids_parallel(var_ids, workers=args.workers)
+                out["rendered_count"] = len(rendered)
+                out["rendered"] = rendered
+                out["render_errors"] = render_errors
+            _print_json(out)
             return 0
 
         if args.command == "analytics-summary":

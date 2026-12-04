@@ -36,7 +36,7 @@ class Settings(BaseSettings):
 
     # Local Transcription (faster-whisper)
     whisper_enabled: bool = True
-    whisper_model: str = "small"
+    whisper_model: str = "medium"
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     whisper_language: str = "pt"
