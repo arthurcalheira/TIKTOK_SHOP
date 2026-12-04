@@ -56,6 +56,11 @@ def _run_creatok(args: list[str], timeout_sec: int = 180) -> dict[str, Any]:
     if proc.returncode != 0 or parsed.get("ok") is False:
         err_obj = parsed.get("error") if isinstance(parsed.get("error"), dict) else {}
         msg = err_obj.get("message") or parsed.get("message") or raw[-500:] or f"Exit {proc.returncode}"
+        issues = err_obj.get("issues") or (err_obj.get("data") or {}).get("issues") if isinstance(err_obj.get("data"), dict) else err_obj.get("issues")
+        if issues:
+            msg = f"{msg} | Detalhes: {json.dumps(issues, ensure_ascii=False)[:350]}"
+        elif err_obj.get("reason"):
+            msg = f"{msg} ({err_obj.get('reason')})"
         raise RuntimeError(f"CreatOK CLI erro ({' '.join(args[:3])}): {msg}")
 
     return parsed
@@ -408,11 +413,13 @@ def get_trending_and_searchable_music(
     query: str | None = None,
 ) -> dict[str, Any]:
     """
-    Returns official selectable TikTok Shop music via CreatOK CLI (trending + optional search)
-    paired with the live TokChart Brazil viral radar.
+    Returns official selectable TikTok Shop music via CreatOK CLI.
+    If `publish music trending` requires a paid CreatOK plan, automatically falls back
+    to `publish music search --region BR` so free-plan workspaces still load official Shop music!
     """
     official_items: list[dict[str, Any]] = []
     creatok_error: str | None = None
+    music_source = "none"
 
     if _find_creatok_bin():
         try:
@@ -434,12 +441,36 @@ def get_trending_and_searchable_music(
                     ],
                     timeout_sec=35,
                 )
+                official_items = _extract_list(res, "items", "music", "tracks", "songs")
+                music_source = "search"
             else:
-                res = _run_creatok(
-                    ["publish", "music", "trending", "--connection", uid],
-                    timeout_sec=35,
-                )
-            official_items = _extract_list(res, "items", "music", "tracks", "songs")
+                try:
+                    res = _run_creatok(
+                        ["publish", "music", "trending", "--connection", uid],
+                        timeout_sec=35,
+                    )
+                    official_items = _extract_list(res, "items", "music", "tracks", "songs")
+                    music_source = "trending"
+                except Exception as trend_exc:  # noqa: BLE001
+                    logger.info("CreatOK music trending indisponível (%s) — usando busca oficial BR.", trend_exc)
+                    res = _run_creatok(
+                        [
+                            "publish",
+                            "music",
+                            "search",
+                            "--connection",
+                            uid,
+                            "--query",
+                            "pop",
+                            "--region",
+                            "BR",
+                            "--page-size",
+                            "20",
+                        ],
+                        timeout_sec=35,
+                    )
+                    official_items = _extract_list(res, "items", "music", "tracks", "songs")
+                    music_source = "search_fallback"
         except Exception as exc:  # noqa: BLE001
             creatok_error = str(exc)
 
@@ -447,6 +478,7 @@ def get_trending_and_searchable_music(
     return {
         "official_selectable_music": official_items,
         "tokchart_brazil_radar": radar_br,
+        "music_source": music_source,
         "creatok_error": creatok_error,
     }
 
