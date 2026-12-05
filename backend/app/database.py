@@ -50,6 +50,7 @@ def init_db(target_engine=None) -> None:
         ],
         "video_variations": [
             ("creatok_music_json", "TEXT"),
+            ("hook_position", "VARCHAR(24) DEFAULT 'top'"),
         ],
     }
     with eng.begin() as conn:

@@ -69,7 +69,11 @@ def _serialize_piece(p: Piece) -> dict:
 def list_pieces(include_split: bool = False, db: Session = Depends(get_db)):
     pieces = db.query(Piece).order_by(Piece.name.asc()).all()
     if not include_split:
-        pieces = [p for p in pieces if not (p.status == "split" and len(p.assets) == 0)]
+        pieces = [
+            p
+            for p in pieces
+            if not (p.status == "split" and not any(a.media_type in ("video", "image") for a in p.assets))
+        ]
     return {"pieces": [_serialize_piece(p) for p in pieces]}
 
 

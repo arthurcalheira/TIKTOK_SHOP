@@ -167,6 +167,7 @@ def apply_edit_plan(db: Session, bundle: EditPlanBundle) -> dict[str, Any]:
         var.zoom_factor = spec.zoom_factor
         var.hook_text = spec.hook_text
         var.hook_duration_sec = spec.hook_duration_sec
+        var.hook_position = spec.hook_position or "top"
         var.overlay_phrase = spec.overlay_phrase
         var.cta_text = spec.cta_text
         var.caption = spec.caption
@@ -543,5 +544,195 @@ def split_piece_into_groups(
         "removed_old_variations": removed_old_variations,
         "kept_posted_variations": kept_posted_variations,
         "pieces": created_or_updated,
+        "manifest_path": str(manifest_path),
+    }
+
+
+def split_asset_by_time(
+    db: Session,
+    asset_id: int,
+    parts: list[dict[str, Any]],
+    clear_old_variations: bool = True,
+    prepare_new: bool = True,
+    enable_whisper: bool | None = None,
+) -> dict[str, Any]:
+    """
+    Physically cuts ONE multi-outfit raw video (e.g. a single .MOV showing two different
+    pairs of pants) into 2+ clean independent video files and Piece rows so each outfit gets
+    its own storyboards, Whisper transcript, variations, and individual TikTok Shop orange cart.
+
+    Marks the original RawAsset as `media_type='split_source'` (preserving its drive_file_id)
+    so future Google Drive syncs never re-download or duplicate the uncut video.
+    """
+    import subprocess
+    from pathlib import Path
+    from app.config import get_settings
+    from app.services.preparer import prepare_asset
+    from app.services.utils import safe_filename
+
+    if len(parts) < 2:
+        raise ValueError("Informe ao menos 2 partes em 'parts' para cortar o vídeo em peças separadas.")
+
+    orig_asset = db.get(RawAsset, int(asset_id))
+    if orig_asset is None:
+        raise ValueError(f"Asset #{asset_id} não encontrado.")
+    if not orig_asset.local_path or not Path(orig_asset.local_path).exists():
+        raise FileNotFoundError(f"Arquivo bruto local não encontrado para asset #{asset_id}: {orig_asset.local_path}")
+
+    source_piece = db.get(Piece, orig_asset.piece_id)
+    if source_piece is None:
+        raise ValueError(f"Peça original #{orig_asset.piece_id} não encontrada.")
+
+    src_path = Path(orig_asset.local_path)
+    src_dur = float(orig_asset.duration_sec or 0.0)
+    settings = get_settings()
+
+    validated_parts: list[tuple[str, str, float, float, str | None, str | None]] = []
+    for idx, p in enumerate(parts, start=1):
+        raw_name = str(p.get("piece_name", "")).strip()
+        if not raw_name:
+            raise ValueError(f"Parte #{idx} precisa de 'piece_name'.")
+        slug = slugify(raw_name)
+        s = max(0.0, float(p.get("start_sec", 0.0)))
+        e = float(p.get("end_sec", 0.0))
+        if src_dur > 0:
+            e = min(e, src_dur)
+        if e - s < 0.5:
+            raise ValueError(f"Parte '{raw_name}' tem duração inválida ({s:.2f}s -> {e:.2f}s).")
+        hint = (p.get("product_hint") or "").strip() or raw_name
+        notes = p.get("notes")
+        validated_parts.append((raw_name, slug, s, e, hint, notes))
+
+    created_parts: list[dict[str, Any]] = []
+    for idx, (raw_name, slug, start_sec, end_sec, hint, notes) in enumerate(validated_parts, start=1):
+        child_piece = db.query(Piece).filter(Piece.slug == slug).first()
+        is_new_piece = False
+        if child_piece is None:
+            child_piece = Piece(
+                name=raw_name,
+                slug=slug,
+                drive_folder_id=None,
+                drive_url=source_piece.drive_url,
+                product_hint=hint,
+                notes=notes or f"Cortada do vídeo #{orig_asset.id} ({orig_asset.filename}) de '{source_piece.name}'.",
+                status="downloaded",
+            )
+            db.add(child_piece)
+            db.flush()
+            is_new_piece = True
+
+        out_dir = settings.raw_dir / child_piece.slug
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stem = safe_filename(Path(orig_asset.filename).stem)
+        part_filename = f"{stem}_part{idx}.mp4"
+        out_path = out_dir / f"{orig_asset.drive_file_id[:10]}_p{idx}_{part_filename}"
+        dur_slice = round(end_sec - start_sec, 3)
+
+        # Accurate trim with fast H.264 re-encode so keyframe boundaries are frame-exact (zero frozen start!)
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-ss",
+            f"{start_sec:.3f}",
+            "-t",
+            f"{dur_slice:.3f}",
+            "-i",
+            str(src_path),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "superfast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            str(out_path),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if proc.returncode != 0 or not out_path.exists():
+            raise RuntimeError(f"FFmpeg falhou ao cortar parte #{idx} ({raw_name}): {proc.stderr[-500:]}")
+
+        part_drive_id = f"{orig_asset.drive_file_id}#part{idx}"
+        child_asset = db.query(RawAsset).filter(RawAsset.drive_file_id == part_drive_id).first()
+        if child_asset is None:
+            child_asset = RawAsset(
+                piece_id=child_piece.id,
+                drive_file_id=part_drive_id,
+                filename=part_filename,
+                media_type="video",
+                local_path=str(out_path),
+                status="downloaded",
+            )
+            db.add(child_asset)
+            db.flush()
+        else:
+            child_asset.piece_id = child_piece.id
+            child_asset.filename = part_filename
+            child_asset.local_path = str(out_path)
+            child_asset.media_type = "video"
+            child_asset.status = "downloaded"
+            db.flush()
+
+        if prepare_new:
+            prepare_asset(db, child_asset, enable_whisper=enable_whisper, force=True)
+            child_piece.status = "prepared"
+
+        created_parts.append(
+            {
+                "piece_id": child_piece.id,
+                "piece_name": child_piece.name,
+                "slug": child_piece.slug,
+                "piece_created": is_new_piece,
+                "asset_id": child_asset.id,
+                "local_path": str(out_path),
+                "start_sec": start_sec,
+                "end_sec": end_sec,
+                "duration_sec": child_asset.duration_sec or dur_slice,
+            }
+        )
+
+    # Mark original asset as split_source so Drive re-sync recognizes its drive_file_id and never re-imports it
+    orig_asset.media_type = "split_source"
+    orig_asset.status = "split"
+
+    removed_old_variations = 0
+    if clear_old_variations:
+        old_vars = db.query(VideoVariation).filter(VideoVariation.piece_id == source_piece.id).all()
+        for var in old_vars:
+            if var.status == "posted":
+                continue
+            segs = json.loads(var.segments_json or "[]")
+            if any(int(s.get("asset_id", -1)) == orig_asset.id for s in segs):
+                db.delete(var)
+                removed_old_variations += 1
+
+    db.flush()
+    remaining_active = (
+        db.query(RawAsset)
+        .filter(RawAsset.piece_id == source_piece.id, RawAsset.media_type.in_(["video", "image"]))
+        .count()
+    )
+    if remaining_active == 0:
+        source_piece.status = "split"
+        source_piece.creatok_product_id = None
+        source_piece.creatok_product_title = None
+        source_piece.notes = f"Vídeo #{orig_asset.id} cortado em {len(created_parts)} peça(s) separada(s)."
+
+    db.commit()
+    manifest_path = write_manifest(db)
+    return {
+        "source_asset_id": orig_asset.id,
+        "source_piece_id": source_piece.id,
+        "source_piece_name": source_piece.name,
+        "source_piece_status": source_piece.status,
+        "remaining_active_assets": remaining_active,
+        "removed_old_variations": removed_old_variations,
+        "parts": created_parts,
         "manifest_path": str(manifest_path),
     }

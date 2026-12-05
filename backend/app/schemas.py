@@ -14,6 +14,7 @@ FormatType = Literal[
 ]
 
 AudioMode = Literal["clean_voice", "mute_for_trending", "auto"]
+HookPosition = Literal["top", "center"]
 
 
 class SegmentSpec(BaseModel):
@@ -40,6 +41,7 @@ class VariationPlanSpec(BaseModel):
     zoom_factor: float = Field(default=1.0, ge=1.0, le=1.2)
     hook_text: str | None = None
     hook_duration_sec: float = Field(default=2.8, ge=0.0, le=6.0)
+    hook_position: HookPosition = "top"
     overlay_phrase: str | None = None
     cta_text: str | None = "Deixei no carrinho laranja 👇"
     caption: str = ""
@@ -89,6 +91,20 @@ class PieceSplitRequest(BaseModel):
     clear_old_variations: bool = True
 
 
+class AssetSplitPart(BaseModel):
+    piece_name: str = Field(min_length=1, max_length=255)
+    start_sec: float = Field(ge=0.0)
+    end_sec: float = Field(gt=0.0)
+    product_hint: str | None = None
+    notes: str | None = None
+
+
+class AssetSplitRequest(BaseModel):
+    parts: list[AssetSplitPart] = Field(min_length=2)
+    clear_old_variations: bool = True
+    prepare_new: bool = True
+
+
 class VariationUpdateRequest(BaseModel):
     title: str | None = None
     format_type: FormatType | None = None
@@ -98,6 +114,7 @@ class VariationUpdateRequest(BaseModel):
     zoom_factor: float | None = None
     hook_text: str | None = None
     hook_duration_sec: float | None = None
+    hook_position: HookPosition | None = None
     overlay_phrase: str | None = None
     cta_text: str | None = None
     caption: str | None = None

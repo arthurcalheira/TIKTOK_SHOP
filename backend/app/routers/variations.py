@@ -47,6 +47,7 @@ def serialize_variation(v: VideoVariation, db: Session) -> dict:
         "zoom_factor": v.zoom_factor,
         "hook_text": v.hook_text,
         "hook_duration_sec": v.hook_duration_sec,
+        "hook_position": getattr(v, "hook_position", None) or "top",
         "overlay_phrase": v.overlay_phrase,
         "cta_text": v.cta_text,
         "caption": v.caption,

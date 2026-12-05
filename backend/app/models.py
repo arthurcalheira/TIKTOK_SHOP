@@ -98,6 +98,7 @@ class VideoVariation(Base):
 
     hook_text: Mapped[str | None] = mapped_column(String(255), nullable=True)
     hook_duration_sec: Mapped[float] = mapped_column(Float, default=2.8)
+    hook_position: Mapped[str] = mapped_column(String(24), default="top")  # top (tripé) | center (espelho c/ celular na mão)
     overlay_phrase: Mapped[str | None] = mapped_column(String(255), nullable=True)
     cta_text: Mapped[str | None] = mapped_column(String(255), nullable=True)
 

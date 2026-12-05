@@ -66,6 +66,11 @@ Antes de escrever o plano de edição:
         PYTHONPATH=backend .venv/bin/python -m app.cli split-piece --piece "Silva Braz" --plan data/work/split_silva_braz.json
         ```
      4. Em seguida, planeje e renderize variações separadas para **cada peça filha criada**, assim cada look ganha seu próprio **carrinho laranja** individual no painel!
+   - **Vídeo único com 2+ peças diferentes no mesmo arquivo (ex.: 2 calças no mesmo `.MOV`):** inspecione o storyboard para achar o segundo exato da troca de peça, salve `data/work/split_asset_<id>.json` com `{"parts": [{"piece_name": "Calça A", "start_sec": 0.0, "end_sec": 18.5}, {"piece_name": "Calça B", "start_sec": 19.0, "end_sec": 42.0}]}` e rode:
+     ```bash
+     PYTHONPATH=backend .venv/bin/python -m app.cli split-asset --asset-id <ID> --plan data/work/split_asset_<id>.json
+     ```
+     Ele corta o vídeo fisicamente em arquivos separados, já gera storyboard/transcrição de cada metade e cria peças independentes com carrinhos separados!
 4. Consulte o **Radar de Músicas Virais BR + Biblioteca Oficial do TikTok Shop**:
    ```bash
    PYTHONPATH=backend .venv/bin/python -m app.cli creatok-music
@@ -126,6 +131,9 @@ Gere um arquivo JSON (ex: `data/work/edit_plan.json`) obedecendo rigorosamente o
 #### Checklist Obrigatório de Qualidade Criativa (Padrão Oficial da Fran — `analise-conteudos` + Anti-Repetição):
 - **Identidade Visual Estilo D + Gancho Estilo 2 da Fran (já aplicado automaticamente pelo motor FFmpeg/Pillow):**
   - **Gancho (`hook_text`):** escreva no formato `"frase cursiva | DESTAQUE EM CAIXA ALTA | apoio opcional"` (ex.: `"parece loja cara | VESTIDO PRETO | caimento impecável"`). O motor renderiza a 1ª linha em **Great Vibes**, a 2ª em **Montserrat 800** caixa alta com espaçamento largo e a 3ª em **Montserrat 600** — tudo **branco com sombra suave, sem caixa atrás**!
+  - **Posição do Gancho (`hook_position` — REGRA VISUAL OBRIGATÓRIA):** ao inspecionar os storyboards com `view_file`, observe como o vídeo foi gravado:
+    - **Gravado em frente a um espelho com o celular na mão** → defina **`"hook_position": "center"`** (o gancho fica centralizado no meio da tela!).
+    - **Gravado no tripé / celular apoiado** → defina **`"hook_position": "top"`** (gancho no topo da tela, posição padrão).
   - **Destaque visual (`overlay_phrase`, nos vídeos visuais):** escreva no formato `"FATO EM CAIXA ALTA | linha de apoio itálica"` (ex.: `"MODELAGEM E TECIDO PREMIUM | ajusta super bem no corpo"` — renderizado em **Montserrat 800 + Cormorant Garamond Itálico 700**). Só fatos reais (tecido, caimento, forro, elastano, bolso).
   - **CTA TikTok Shop (`cta_text`):** escreva no formato `"linha itálica | CARRINHO LARANJA"` (ex.: `"clica aqui no | CARRINHO LARANJA"` ou `"a calça está no | CARRINHO LARANJA"`). O motor desenha a **seta laranja `#FF7A1A` animada balançando** direto para o carrinho laranja no canto inferior esquerdo + ícone de carrinho! **NUNCA usar "Comenta QUERO" nem cupom de desconto na tela no TikTok Shop.**
   - **Legendas (vídeos falados):** Montserrat 58 px branca com sombra suave, 3 palavras por bloco, sem palavra amarela nem caixas, escondida durante o gancho e desviando automaticamente da seta laranja (`y=960`).

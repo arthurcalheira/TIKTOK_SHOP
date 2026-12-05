@@ -316,9 +316,16 @@
 
         <form id="form-edit-var" class="form-grid">
           <input type="hidden" name="id" />
-          <label class="field span-2">
-            <span class="field-label">Gancho Estilo 2 (use | p/ separar: cursiva | DESTAQUE | apoio)</span>
+          <label class="field">
+            <span class="field-label">Gancho Estilo 2 (cursiva | DESTAQUE | apoio)</span>
             <input type="text" name="hook_text" placeholder="parece loja cara | CALÇA ALADIM | tecido fluido" />
+          </label>
+          <label class="field">
+            <span class="field-label">Posição do Gancho</span>
+            <select name="hook_position">
+              <option value="top">Topo da tela (tripé)</option>
+              <option value="center">Meio da tela (espelho / celular na mão)</option>
+            </select>
           </label>
           <label class="field span-2">
             <span class="field-label">Destaque Estilo D (use | p/ separar: FATO CAIXA ALTA | linha itálica)</span>
@@ -486,6 +493,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261204g"></script>
+  <script src="/static/app.js?v=20261205a"></script>
 </body>
 </html>

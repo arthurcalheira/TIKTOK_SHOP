@@ -77,7 +77,11 @@ def write_manifest(db: Session, output_path: Path | None = None) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
 
     all_pieces = db.query(Piece).order_by(Piece.name.asc()).all()
-    pieces = [p for p in all_pieces if not (p.status == "split" and len(p.assets) == 0)]
+    pieces = [
+        p
+        for p in all_pieces
+        if not (p.status == "split" and not any(a.media_type in ("video", "image") for a in p.assets))
+    ]
     payload: dict[str, Any] = {
         "creator": "Fran Calheira",
         "market": "TikTok Shop Brasil (Afiliada)",
@@ -85,6 +89,7 @@ def write_manifest(db: Session, output_path: Path | None = None) -> Path:
         "pieces": [],
     }
     for piece in pieces:
+        active_assets = [a for a in piece.assets if a.media_type in ("video", "image")]
         piece_entry: dict[str, Any] = {
             "piece_id": piece.id,
             "piece_name": piece.name,
@@ -95,10 +100,10 @@ def write_manifest(db: Session, output_path: Path | None = None) -> Path:
             "creatok_product_id": piece.creatok_product_id,
             "creatok_product_title": piece.creatok_product_title,
             "notes": piece.notes,
-            "asset_count": len(piece.assets),
+            "asset_count": len(active_assets),
             "assets": [],
         }
-        for asset in sorted(piece.assets, key=lambda a: (a.filename, a.id)):
+        for asset in sorted(active_assets, key=lambda a: (a.filename, a.id)):
             silences = json.loads(asset.silences_json) if asset.silences_json else []
             piece_entry["assets"].append(
                 {

@@ -604,20 +604,22 @@ def render_variation(db: Session, variation_id: int) -> VideoVariation:
             # 5a. Hook PNG (Great Vibes + Montserrat 800 + soft shadow) — decoded ONCE in RAM
             if h_end > 0.2 and var.hook_text:
                 hook_png = tmp_dir / "hook.png"
+                is_center_hook = (getattr(var, "hook_position", None) or "top").lower() == "center"
                 _, _, hh = render_fran_hook_png(
                     hook_text=var.hook_text,
                     output_path=hook_png,
                     piece_name=piece_name,
                     shadow_strength=shadow_k,
-                    compact_top=True,
+                    compact_top=not is_center_hook,
                 )
+                hook_y = max(top_safe, int(920 - hh / 2)) if is_center_hook else hook_top_y
                 hook_frames = max(1, int(round(min(final_duration, h_end + 0.15) * fps)))
                 extra_inputs += ["-i", str(hook_png)]
                 fade_out_st = max(0.0, h_end - 0.22)
                 filter_steps.append(
                     f"[{next_in}:v]format=rgba,loop=loop={hook_frames}:size=1:start=0,"
                     f"setpts=N/{fps}/TB,fade=t=out:st={fade_out_st:.3f}:d=0.22:alpha=1[hk];"
-                    f"[{cur_v}][hk]overlay=x=0:y={hook_top_y}:enable='between(t,0,{h_end:.3f})':eof_action=pass[vhk]"
+                    f"[{cur_v}][hk]overlay=x=0:y={hook_y}:enable='between(t,0,{h_end:.3f})':eof_action=pass[vhk]"
                 )
                 cur_v = "vhk"
                 next_in += 1

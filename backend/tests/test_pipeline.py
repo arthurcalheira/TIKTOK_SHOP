@@ -1025,3 +1025,74 @@ def test_speech_safe_cuts_sentence_snapping_and_ptbr_subtitles(db_session):
     assert normalize_ptbr_fashion_word("barrel!") == "Ballon!"
     assert normalize_ptbr_fashion_word("tique-toque") == "TikTok"
 
+
+def test_split_single_video_into_two_pieces_and_resync_protection(db_session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Cuts 1 multi-outfit video file into 2 independent Piece rows with separate carts and survives Drive re-sync."""
+    from app.services import drive_sync as ds
+    from app.services.planner import split_asset_by_time
+    from app.services.watcher import get_unplanned_pieces
+
+    vid = _make_synthetic_video(tmp_path / "duas_calcas.mov", duration_sec=6.0)
+    container = Piece(
+        name="Duas Calças",
+        slug="duas-calcas",
+        drive_folder_id="folder_2calcas",
+        status="prepared",
+    )
+    db_session.add(container)
+    db_session.flush()
+
+    asset = RawAsset(
+        piece_id=container.id,
+        drive_file_id="df_two_pants_1",
+        filename="IMG_DUAS_CALCAS.MOV",
+        media_type="video",
+        local_path=str(vid),
+        duration_sec=6.0,
+        has_audio=True,
+        status="prepared",
+    )
+    db_session.add(asset)
+    db_session.commit()
+
+    res = split_asset_by_time(
+        db_session,
+        asset_id=asset.id,
+        parts=[
+            {"piece_name": "Calça Aladim Preta", "start_sec": 0.0, "end_sec": 2.8},
+            {"piece_name": "Calça Wide Leg Bege", "start_sec": 3.0, "end_sec": 5.8},
+        ],
+        clear_old_variations=True,
+        prepare_new=True,
+        enable_whisper=False,
+    )
+    assert res["source_piece_status"] == "split"
+    assert res["remaining_active_assets"] == 0
+    assert len(res["parts"]) == 2
+    for part in res["parts"]:
+        assert Path(part["local_path"]).exists()
+
+    unplanned_names = [p["piece_name"] for p in get_unplanned_pieces(db_session)]
+    assert "Duas Calças" not in unplanned_names
+    assert "Calça Aladim Preta" in unplanned_names
+    assert "Calça Wide Leg Bege" in unplanned_names
+
+    # Re-syncing Drive must NOT re-add the original df_two_pants_1!
+    def _fake_list_drive(fid: str):
+        if fid == "root_folder_99999":
+            return [ds.DriveEntry(file_id="folder_2calcas", name="Duas Calças", kind="folder")]
+        if fid == "folder_2calcas":
+            return [ds.DriveEntry(file_id="df_two_pants_1", name="IMG_DUAS_CALCAS.MOV", kind="video")]
+        return []
+
+    monkeypatch.setattr(ds, "list_drive_folder", _fake_list_drive)
+    sync_res = ds.sync_drive_root(
+        db_session,
+        drive_url="https://drive.google.com/drive/folders/root_folder_99999",
+        download_files=False,
+    )
+    assert sync_res["assets_added"] == 0
+    db_session.refresh(container)
+    assert container.status == "split"
+
+

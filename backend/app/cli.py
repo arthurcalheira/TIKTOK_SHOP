@@ -8,7 +8,7 @@ from pathlib import Path
 
 from app.database import SessionLocal, init_db
 from app.models import Piece, ScheduleSlot, VideoVariation
-from app.schemas import EditPlanBundle, PieceSplitRequest
+from app.schemas import AssetSplitRequest, EditPlanBundle, PieceSplitRequest
 from app.services.analytics import compute_analytics_summary, write_analytics_summary
 from app.services.delivery.creatok_publisher import (
     auto_match_piece_product,
@@ -26,6 +26,7 @@ from app.services.planner import (
     apply_edit_plan,
     fix_muted_talking_variations,
     generate_offline_plan,
+    split_asset_by_time,
     split_piece_into_groups,
 )
 from app.services.preparer import prepare_pieces
@@ -187,6 +188,21 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Mantém variações antigas misturadas da pasta original (padrão: limpa as não postadas)",
     )
+
+    # split-asset
+    p_sa = sub.add_parser(
+        "split-asset",
+        help="Corta 1 vídeo bruto que tem 2+ peças diferentes (ex: 2 calças no mesmo vídeo) em peças separadas",
+    )
+    p_sa.add_argument("--asset-id", type=int, required=True, help="ID do RawAsset a ser cortado")
+    p_sa.add_argument(
+        "--plan",
+        required=True,
+        help="Caminho do JSON de partes ({parts: [{piece_name, start_sec, end_sec}]})",
+    )
+    p_sa.add_argument("--no-prepare", action="store_true", help="Não rodar storyboard/Whisper automaticamente nas partes")
+    p_sa.add_argument("--no-whisper", action="store_true", help="Pular Whisper ao preparar as partes")
+    p_sa.add_argument("--keep-old-variations", action="store_true", help="Não limpar variações antigas da peça original")
 
     # retranscribe
     p_rt = sub.add_parser(
@@ -497,6 +513,20 @@ def main(argv: list[str] | None = None) -> int:
                 source_piece=source_piece,
                 groups=[g.model_dump() for g in req.groups],
                 clear_old_variations=not bool(args.keep_old_variations),
+            )
+            _print_json(res)
+            return 0
+
+        if args.command == "split-asset":
+            raw = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+            req = AssetSplitRequest.model_validate(raw)
+            res = split_asset_by_time(
+                db,
+                asset_id=int(args.asset_id),
+                parts=[p.model_dump() for p in req.parts],
+                clear_old_variations=not bool(args.keep_old_variations),
+                prepare_new=not bool(args.no_prepare),
+                enable_whisper=False if args.no_whisper else None,
             )
             _print_json(res)
             return 0

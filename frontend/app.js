@@ -919,6 +919,7 @@ window.openEditVar = function (varId) {
   form.elements.id.value = v.id;
   form.elements.audio_mode.value = v.audio_mode || "mute_for_trending";
   form.elements.hook_text.value = v.hook_text || "";
+  if (form.elements.hook_position) form.elements.hook_position.value = v.hook_position || "top";
   form.elements.overlay_phrase.value = v.overlay_phrase || "";
   form.elements.cta_text.value = v.cta_text || "";
   form.elements.caption.value = v.caption || "";
@@ -1449,6 +1450,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const payload = {
       audio_mode: form.elements.audio_mode.value,
       hook_text: form.elements.hook_text.value.trim() || null,
+      hook_position: form.elements.hook_position ? form.elements.hook_position.value : "top",
       overlay_phrase: form.elements.overlay_phrase.value.trim() || null,
       cta_text: form.elements.cta_text.value.trim() || null,
       caption: form.elements.caption.value.trim(),
