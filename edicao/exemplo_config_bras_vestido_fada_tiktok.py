@@ -1,4 +1,4 @@
-# 06/12: vestido "de fada" branco bordado (loja no Brás) — TikTok Shop, direto na máxima (pedido dela). Loja não citada no vídeo: sem marca no gancho.
+# 06/12: vestido "de fada" branco bordado (coleção Silvia Braz × Riachuelo, pasta "Brás 2") — TikTok Shop, direto na máxima (pedido dela). Gancho com Silvia Braz × Riachuelo (pedido dela).
 # Peça branca: SOMBRA=1.6. Sem CTA falado: seta no "bordado, tá divino" e no fim.
 # Legenda: "nêsigas" -> "nesgas"; palavras que não dá para entender ("pera", "bichinho") saem só da legenda.
 import os; exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'config_base.py')).read())
@@ -9,7 +9,7 @@ def troca(seq,novo,after=0.0):
 troca(["alucinada"],"Alucinada"); troca(["fada"],"fada!"); troca(["pera"],""); troca(["nêsigas"],"nesgas")
 troca(["bordado","tá"],"bordado,"); troca(["divino"],"divino"); troca(["bichinho"],""); troca(["daí","né"],"daí"); troca(["é","um","texturizado"],"É um texturizado,"); troca(["todo","bordado"],"todo bordado")
 d["words"]=W
-d["dest"]=[["VESTIDO DE FADA\nbordado em alto relevo",0,3.1,1150,74],
+d["dest"]=[["SILVIA BRAZ × RIACHUELO\nvestido de fada",0,3.1,1150,74],
  ["Branco · também tem rosinha",3.13,t(["olha","isso"])+0.4,1150,70],
  ["Bordado em alto relevo",t(["é um texturizado"])-0.1,t(["caixa"])-0.1,1150,70],
  ["Uso P · mais decotado",t(["tô","com"]),t(["alcinha"])-0.1,1150,70],
