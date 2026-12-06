@@ -20,3 +20,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `renner_wide_leg/` (03/12): wide leg Renner, vestida em casa. Vídeo de calça (textos na blusa, sem zoom); 3 setas (veste bem, preço, CTA falado).
 - `renner_vestido_renda/` (06/12): vestido de renda sem alça Renner. Take sem fala (costas e fenda) entra como B-roll sobre "com fenda"; saiu "super casa".
 - `bras_vestido_fada/` (06/12): vestido de fada branco bordado (Brás), direto na máxima. Sem marca no gancho (ela não cita a loja).
+- `bras3_vestido_estampa/` (06/12): vestido de viscose creponada estampado (Braz 3), direto na máxima.
