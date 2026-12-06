@@ -1,4 +1,4 @@
-# 06/12: vestido de viscose creponada estampado (loja no Brás, "Braz 3") — TikTok Shop, direto na máxima. Loja não citada: sem marca.
+# 06/12: vestido de viscose creponada estampado, coleção Silvia Braz × Riachuelo ("Braz 3"; gancho com as duas a pedido dela) — TikTok Shop, direto na máxima.  
 # Peça clara: SOMBRA=1.6. Sem CTA falado: seta no "olha a cara do verão" e no fim.
 import os; exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'config_base.py')).read())
 def troca(seq,novo,after=0.0):
@@ -7,7 +7,7 @@ def troca(seq,novo,after=0.0):
     W[i:i+len(seq)]=[[W[i][0],W[i+len(seq)-1][1],novo]] if novo else []
 troca(["cara"],"cara"); troca(["verão"],"verão."); troca(["p"],"P,"); troca(["certinho"],"certinho,"); troca(["região"],"região.")
 d["words"]=W
-d["dest"]=[["VESTIDO CARA DO VERÃO\nestampa romântica e muita fluidez",0,t(["é","uma","estampa"])-0.05,1150,72],
+d["dest"]=[["SILVIA BRAZ × RIACHUELO\nvestido cara do verão",0,t(["é","uma","estampa"])-0.05,1150,72],
  ["Viscose creponada",t(["viscosa"])-0.2,t(["olha","desde"])-0.1,1150,70],
  ["Drapeado no busto",t(["drapeado"])-0.3,t(["nas","costas"])-0.1,1150,70],
  ["Costas soltinhas",t(["nas","costas"]),t(["ele","vem"])-0.1,1150,70],
