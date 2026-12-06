@@ -1,0 +1,4 @@
+# B-roll (costas e fenda, IMG_2765 6,4–10,0 s a 1,2x) por cima da fala "com fenda" (15,95–18,95 no corte):
+ffmpeg -i cut.mov -ss 6.4 -t 3.6 -i in/A.mov -filter_complex "[1:v]setpts=(PTS-STARTPTS)/1.2,fps=30,scale=1080:1920,setsar=1,setpts=PTS+15.95/TB[b];[0:v][b]overlay=0:0:enable='between(t,15.95,18.95)':eof_action=pass[v]" -map "[v]" -map 0:a -c:v libx264 -crf 14 -preset fast -pix_fmt yuv420p -c:a copy cut_broll.mov
+CAP_FROM=3.6 SOMBRA=1.6 CAP_Y2=960 CAP_RANGES='[[18.93,21.2],[25.28,99]]' renderizar_reel.py cut_broll.mov cut_words.json yunet.onnx master.mp4
+emendar_trechos.py master.mp4 saida.mp4 '[[0,29.6,0]]' celular

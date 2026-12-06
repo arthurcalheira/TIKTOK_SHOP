@@ -18,3 +18,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `vestido_concha/` (29/11): vestido estampa de concha no provador, direto na máxima. Peça clara (`SOMBRA=1.6`); seta na alça e no fim.
 - `seta_por_cima.py` (30/11): põe a seta num vídeo **já editado** (ex.: baixado do Instagram), sem refazer cor e legenda, e tira a marca d'água com `delogo`. Sandálias: corte antes do "Comenta QUERO", marca d'água do Instagram tirada (canto superior direito até 9,1 s e lado esquerdo de 9,1 a 18 s, no arquivo 720p), `SETA_PONTA_Y=1440` para não cobrir a legenda já gravada.
 - `renner_wide_leg/` (03/12): wide leg Renner, vestida em casa. Vídeo de calça (textos na blusa, sem zoom); 3 setas (veste bem, preço, CTA falado).
+- `renner_vestido_renda/` (06/12): vestido de renda sem alça Renner. Take sem fala (costas e fenda) entra como B-roll sobre "com fenda"; saiu "super casa".
