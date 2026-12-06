@@ -22,3 +22,5 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `bras_vestido_fada/` (06/12): vestido de fada branco bordado (coleção Silvia Braz × Riachuelo), direto na máxima; gancho "SILVIA BRAZ × RIACHUELO".
 - `bras3_vestido_estampa/` (06/12): vestido de viscose creponada estampado (Braz 3 = coleção Silvia Braz × Riachuelo), direto na máxima; gancho "SILVIA BRAZ × RIACHUELO".
 - `riachuelo_vestido_preto/` (06/12): vestido mais vendido da Riachuelo, cor preta. Sem o final que anuncia o vermelho (não aparece no arquivo).
+- `meus/` (06/12, pasta "Meus"): 5 vídeos com fala no formato TikTok Shop (configs `exemplo_config_meus_*`) e 3 sem fala (`render_mudos.sh`): só 1,2x + zoom (ZOOM_DEST=0.12 em janelas escolhidas, texto vazio " "), sem som para ela pôr música, sem congelar o fim.
+- Troca com várias palavras na legenda: os configs `meus_*` quebram a troca em palavras separadas antes de salvar (senão vira uma linha longa com letra miúda).
