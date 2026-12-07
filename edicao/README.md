@@ -24,3 +24,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `riachuelo_vestido_preto/` (06/12): vestido mais vendido da Riachuelo, cor preta. Sem o final que anuncia o vermelho (não aparece no arquivo).
 - `meus/` (06/12, pasta "Meus"): 5 vídeos com fala no formato TikTok Shop (configs `exemplo_config_meus_*`) e 3 sem fala (`render_mudos.sh`): só 1,2x + zoom (ZOOM_DEST=0.12 em janelas escolhidas, texto vazio " "), sem som para ela pôr música, sem congelar o fim.
 - Troca com várias palavras na legenda: os configs `meus_*` quebram a troca em palavras separadas antes de salvar (senão vira uma linha longa com letra miúda).
+- `vestido_listrado_azul/` (07/12): introdução jogando a sacola (outro vídeo, NOCUT no trecho sem fala) + só o vestido listrado azul (2ª tentativa da fala).
