@@ -1,0 +1,1 @@
+padrao.env + CAP_Y=1000 CAP_Y2=960 CAP_RANGES=(do cfg.txt) CAP_FROM=6.52 SEM_ZOOM=[[0,999]] HOOK_Y=1150; leve/máxima: [[0,51.96,0]] CONGELA_FIM=2.0
