@@ -73,3 +73,24 @@ def balanco(t, s):
     """deslocamento vertical da seta: entra descendo e depois balança devagar (para baixo = em direção ao carrinho)."""
     k = min(1.0, max(0.0, (t - s) / 0.35)); k = k * k * (3 - 2 * k)
     return int(-40 * (1 - k) + 16 * (0.5 - 0.5 * np.cos((t - s) * 2 * np.pi / 0.9)))
+
+
+# ---- versão discreta (13/12, pedido dela: "algo discreto na seta laranja", ex.: "confere seu tamanho aqui") ----
+def texto_discreto(l="confere seu tamanho aqui"):
+    """uma linha só, em itálico (Cormorant), menor; sem caixa alta e sem ícone. Devolve RGBA e y do topo."""
+    f = SERIF_I(int(os.environ.get("SETAD_TAM", "60")), 700)
+    H = 120
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.text((X_TXT, 24), l, font=f, fill=(255, 255, 255, 255))
+    out = _sombra(im)
+    topo = PONTA_Y - 112 - H + 18
+    return out, topo
+
+
+def seta_discreta():
+    """seta laranja menor (70%), mesma ponta (logo acima do link do produto)."""
+    im, (x, y) = seta()
+    k = 0.7
+    pil = Image.fromarray(im).resize((int(im.shape[1] * k), int(im.shape[0] * k)), Image.LANCZOS)
+    out = np.array(pil)
+    return out, (SETA_X - out.shape[1] // 2, PONTA_Y - out.shape[0] + 10)

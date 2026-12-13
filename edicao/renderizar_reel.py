@@ -193,6 +193,15 @@ def overlay(fr,t):
                     a_=cv2.imread(arq,cv2.IMREAD_UNCHANGED); im=cache[txt]=cv2.cvtColor(a_,cv2.COLOR_BGRA2RGBA)
                 pin=min(1,(t-s)/0.35); pout=min(1,(e-t)/0.25); pin=pin*pin*(3-2*pin)
                 comp(fr,im,int(xe)+int((1-pin)*120),ypos-im.shape[0]/2,min(pin,pout)); continue
+            elif txt.startswith("SETAD|"):
+                # 13/12: seta discreta — uma linha em itálico ("confere seu tamanho aqui") + seta menor
+                import seta_carrinho as SC
+                if txt not in cache:
+                    ti,ty=SC.texto_discreto(txt.split("|",1)[1] or "confere seu tamanho aqui"); ar,(ax,ay)=SC.seta_discreta(); cache[txt]=(ti,ty,ar,ax,ay)
+                ti,ty,ar,ax,ay=cache[txt]
+                p=min(1,(t-s)/0.25,max(0,(e-t)/0.2)) if s>0 else 1.0
+                comp(fr,ti,0,ty,p); comp(fr,ar,ax,ay+int(SC.balanco(t,s)*0.7),p)
+                ocup.append((ty+_ext(ti)[0],ay+ar.shape[0]+20)); continue
             elif txt.startswith("SETA|"):
                 # 28/11 (TikTok Shop): seta laranja balançando para o carrinho laranja (canto inferior esquerdo). SETA|linha itálico|LINHA CAIXA ALTA
                 import seta_carrinho as SC
