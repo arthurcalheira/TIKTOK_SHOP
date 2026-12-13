@@ -1,0 +1,1 @@
+CAP_FROM=3.27 CAP_Y=1080 SEM_ZOOM='[[0,99]]' SOMBRA=1.6 renderizar_reel.py cut.mov cut_words.json yunet.onnx master.mp4; emendar_trechos.py master.mp4 saida.mp4 '[[0,23.74,0]]' celular
