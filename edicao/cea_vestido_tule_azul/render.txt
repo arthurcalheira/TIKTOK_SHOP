@@ -1,0 +1,1 @@
+CAP_FROM=2.3 CAP_Y=1440 CAP_Y2=960 CAP_RANGES="[[9.88,99]]" renderizar_reel.py cut.mov cut_words.json yunet.onnx master.mp4; CONGELA_FIM=2.0 emendar_trechos.py master.mp4 saida.mp4 "[[0,12.14,0]]" celular  (cortar_por_fala: IMG_3956 32.25-46.82, SP=1.2)
