@@ -26,7 +26,7 @@ while _i<len(words):
         a_,b_,t_=words[_i]; core=t_.rstrip(",.?!"); tail=t_[len(core):]
         _w2.append([a_,b_,REPALL.get(core,core)+tail]); _i+=1
 words=_w2
-KEEP={"C&A","Réveillon","Natal","Renner","P","Farm","Shein","Riachuelo"}
+KEEP={"C&A","Réveillon","Natal","Renner","P","M","G","GG","PP","Farm","Shein","Riachuelo","TikTok","Shop"}
 for k,x in enumerate(words):
     prev=words[k-1][2] if k else "."
     seg_start=any(x[0]>=bb-0.05 and (k==0 or words[k-1][0]<bb-0.05) for bb in BB)
