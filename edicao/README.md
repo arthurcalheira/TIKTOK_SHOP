@@ -31,3 +31,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `renner_conjuntos_sem_fala/` (14/12): conjuntos Renner SEM FALA com cortes dinâmicos (21 cenas curtas, áudio mudo para música em alta), gancho com RENNER, nome de cada conjunto e SETAD no fim. Montado direto por `build.py` + `cut_words.json` sem palavras.
 - `renner_vestidos_sem_fala/` (15/12): 3 vestidos Renner SEM FALA. Ela quer TikTok SEPARADO, um vídeo por arquivo/produto (4 vídeos, `spec.json` + `gen.sh`), não tudo junto.
 - `renner_oncinha_provador/` (15/12): oncinha COM FALA (provador normal) no formato TikTok, junto com os 4 sem fala. Seta discreta só no fim (com destaque na tela, a seta encosta nele).
+- `renner_vinho_provador/` e `renner_preto_provador/` (15/12): vinho e preto chiffon COM FALA no formato TikTok. Regra dela: todo vídeo que ela mandou falando ganha também a versão TikTok com fala (além do sem fala).
