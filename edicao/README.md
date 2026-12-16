@@ -33,3 +33,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `renner_vestidos_sem_fala/` (15/12): 3 vestidos Renner SEM FALA. Ela quer TikTok SEPARADO, um vídeo por arquivo/produto (4 vídeos, `spec.json` + `gen.sh`), não tudo junto.
 - `renner_oncinha_provador/` (15/12): oncinha COM FALA (provador normal) no formato TikTok, junto com os 4 sem fala. Seta discreta só no fim (com destaque na tela, a seta encosta nele).
 - `renner_vinho_provador/` e `renner_preto_provador/` (15/12): vinho e preto chiffon COM FALA no formato TikTok. Regra dela: todo vídeo que ela mandou falando ganha também a versão TikTok com fala (além do sem fala).
+- `renner_short_saia/` (16/12): short saia Renner no cabide (textos no teto: y=300, legenda 420), seta discreta; saiu o "né? No TikTok Shop" repetido.

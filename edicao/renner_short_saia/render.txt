@@ -1,0 +1,1 @@
+CAP_FROM=2.9 CAP_Y=420 SOMBRA=1.6 renderizar_reel.py cut.mov cut_words.json yunet.onnx master.mp4; emendar_trechos.py master.mp4 saida.mp4 '[[0,16.87,0]]' celular
