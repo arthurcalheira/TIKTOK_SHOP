@@ -1,4 +1,4 @@
-# 17/12: blusa bordada em paetê com franjas de miçanga + calça pantalona (provador) — TikTok Shop, máxima direto. Loja não citada: sem marca.
+# 17/12: blusa bordada em paetê com franjas de miçanga + calça pantalona (provador) — TikTok Shop, máxima direto. Loja: Renner (ela confirmou; gancho com a marca).
 # Peça clara: SOMBRA=1.6. Seta discreta (SETAD). Legenda: "paitei" -> "paetê", "de HG" -> "degagê", "em sangas" -> "em miçangas".
 import os; exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'config_base.py')).read())
 def troca(seq,novo,after=0.0):
@@ -7,7 +7,7 @@ def troca(seq,novo,after=0.0):
     W[i:i+len(seq)]=[[W[i][0],W[i+len(seq)-1][1],novo]] if novo else []
 troca(["no","paitei"],"no paetê,"); troca(["de","hg"],"degagê."); troca(["em","sangas"],"em miçangas."); troca(["tá","tudo"],"Tá tudo!")
 d["words"]=W
-d["dest"]=[["BLUSA BORDADA COM FRANJAS\npaetê e miçanga",0,t(["meu","deus"])-0.05,1150,72],
+d["dest"]=[["BLUSA BORDADA DA RENNER\ncom franjas de miçanga",0,t(["meu","deus"])-0.05,1150,72],
  ["Bordada em paetê",t(["toda","bordada"]),t(["com","decote"])-0.1,1150,70],
  ["Decote degagê",t(["com","decote"]),t(["até","aqui"])-0.1,1150,70],
  ["Bordado até na alça",t(["até","aqui"]),t(["e","tem","essas"])-0.1,1150,70],
