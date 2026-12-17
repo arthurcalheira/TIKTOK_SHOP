@@ -37,3 +37,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `renner_sabrina_sato/` (16/12): curtinho bordado em pedrarias, collab Sabrina Sato × Renner; seta discreta.
 - `blusa_franjas/` (17/12): blusa bordada da Renner em paetê com franjas de miçanga + pantalona; seta discreta.
 - `renner_oncinha_relampago/` (17/12): vídeo sem fala acelerado 1,3x com zooms rápidos, frase "ACHEI EM OFERTA RELÂMPAGO / esse vestido na loja oficial da Renner" e seta discreta; sem som. Estampa forte: SOMBRA=2.0.
+- `renner_mais_vendido_vermelho/` (17/12): mesmo vestido mais vendido, agora no vermelho (no cabide); foto dela com o bordô recortada como adesivo à direita, abaixo do rosto (top ≈ y 800), enquanto ela fala da foto. Adesivo de 960 px cobria o rosto; 780 px ficou bom.

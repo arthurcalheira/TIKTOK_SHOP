@@ -1,0 +1,1 @@
+ADESIVO_PNG=adesivo_m.png (rembg u2net_human_seg ∪ isnet-general-use, maior figura; adesivo_modelo.py recorte2.png adesivo_m.png 700); CAP_FROM=3.95 CAP_Y=1340 CAP_Y2=420 CAP_RANGES='[[7.07,11.2]]' renderizar_reel.py cut.mov cut_words.json yunet.onnx master.mp4; emendar_trechos.py master.mp4 saida.mp4 '[[0,16.9,0]]' celular
