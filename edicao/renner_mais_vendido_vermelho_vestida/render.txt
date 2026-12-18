@@ -1,0 +1,1 @@
+CAP_FROM=5.05 CAP_Y2=960 CAP_RANGES='[[14.74,18.64],[33.61,99]]' renderizar_reel.py cut.mov cut_words.json yunet.onnx master.mp4; emendar_trechos.py master.mp4 saida.mp4 '[[0,46.43,0]]' celular
