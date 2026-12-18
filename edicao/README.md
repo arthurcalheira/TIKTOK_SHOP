@@ -40,3 +40,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `renner_mais_vendido_vermelho/` (17/12): mesmo vestido mais vendido, agora no vermelho (no cabide); foto dela com o bordô recortada como adesivo à direita, abaixo do rosto (top ≈ y 800), enquanto ela fala da foto. Adesivo de 960 px cobria o rosto; 780 px ficou bom.
 - `cea_blusa_peplum/` (17/12): blusa peplum sem alça de laise C&A + wide leg C&A; seta discreta.
 - `renner_mais_vendido_vermelho_vestida/` (18/12): o mais vendido da Renner no vermelho, vestida no provador; seta discreta.
+- `renner_blusa_poa/` (18/12): blusa poá amarelo manteiga Renner + calça cargo acetinada; seta discreta.
