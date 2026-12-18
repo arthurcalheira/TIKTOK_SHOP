@@ -1,4 +1,4 @@
-# 18/12: vestido soltinho de alça com paetê, branco (provador) — TikTok Shop, máxima direto. Loja não citada. Peça clara: SOMBRA=1.6. Seta discreta.
+# 18/12: vestido soltinho de alça com paetê, branco (provador) — TikTok Shop, máxima direto. Loja: Renner (ela confirmou; gancho e seta final citam a loja oficial da Renner no TikTok Shop). Peça clara: SOMBRA=1.6. Seta discreta.
 # Legenda: "rosto" -> "busto", "paite" -> "paetê", "super chique" -> "super estica", "bônus" -> "bojo".
 import os; exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'config_base.py')).read())
 def troca(seq,novo,after=0.0):
@@ -9,7 +9,7 @@ troca(["que"],"que",1.0); troca(["rosto"],"busto"); troca(["um","viscose"],"Uma 
 troca(["olha"],"Olha,",13.9); troca(["alça","atrás"],"alça. Atrás,"); troca(["p"],"P,",20.0); troca(["e","super","chique"],"e super estica.")
 troca(["parte","de","cima"],"A parte de cima"); troca(["bônus"],"bojo,")
 d["words"]=W
-d["dest"]=[["VESTIDO SOLTINHO DE ALÇA\ncom detalhe de paetê",0,t(["porque"])-0.05,1150,72],
+d["dest"]=[["VESTIDO DE ALÇA COM PAETÊ\nna loja oficial da Renner no TikTok Shop",0,t(["porque"])-0.05,1150,72],
  ["Busto marcado com torção",t(["porque"]),t(["ele","é","soltinho"])-0.1,1150,68],
  ["Soltinho no corpo",t(["ele","é","soltinho"]),t(["uma viscose"])-0.1,1150,70],
  ["Viscose fininha com forro",t(["uma viscose"]),t(["e","o","detalhe"])-0.1,1150,68],
@@ -18,7 +18,7 @@ d["dest"]=[["VESTIDO SOLTINHO DE ALÇA\ncom detalhe de paetê",0,t(["porque"])-0
  ["Uso P · estica bastante",t(["olha"],19.3),t(["a parte de cima"])-0.1,1150,68],
  ["SETAD|confere seu tamanho aqui",t(["olha"],19.3),t(["a parte de cima"])-0.1],
  ["Bojo e forro",t(["a parte de cima"]),t(["eu","amei"])-0.1,1150,70],
- ["SETAD|o vestido tá aqui no carrinho",t(["eu","amei"]),"END"]]
+ ["SETAD|tá na loja oficial da Renner aqui",t(["eu","amei"]),"END"]]
 d["labels"]=[]; d["rep"]=[]; d["repall"]={}; d["frases"]=[]
 _W2=[]
 for _a,_b,_t in d["words"]:
