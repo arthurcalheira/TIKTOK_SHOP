@@ -1,0 +1,5 @@
+Brutos: pasta Drive 1T5aDCL6xzFcUHj1V1M1IZCcMFsSNQxDM: A=IMG_4917 (abertura com sacola), B=IMG_4920 (prova).
+Blocos: A 4,15-13,38 | B 5,85-34,0 | B 46,5-56,3 (fora: "com a reg..." abandonado, "fica lindíssimo" repetido, "comenta" e cupom) -> 39,32 s.
+Render: FONTDIR=$E/fontes CAP_FROM=4.45 CAP_Y=980 CAP_Y2=1740 CAP_RANGES='[[4.4,7.69]]' SEM_ZOOM='[[0,99]]' SOMBRA=1.6 renderizar_reel.py
+  (na abertura a calça na mão ocupa o centro: legenda desce para 1740, na sacola; na prova, legenda 980 para não pegar o cós)
+Máxima: emendar_trechos.py master.mp4 saida '[[0,39.08,0]]' celular -> 40,1 s, 40,9 MB.
