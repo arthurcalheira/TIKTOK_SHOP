@@ -43,3 +43,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `renner_blusa_poa/` (18/12): blusa poá amarelo manteiga Renner + calça cargo acetinada; seta discreta.
 - `blusa_vinho/` (18/12): blusa vinho da Renner, sem fala (versão final de 10 s), 1,3x + zooms, gancho curto e seta discreta no fim; sem som.
 - `vestido_alca_paete/` (18/12): vestido de alça com paetê da Renner (branco); gancho "na loja oficial da Renner no TikTok Shop" e seta final "tá na loja oficial da Renner aqui".
+- `riachuelo_calca_barrel_rosa/` (20/12): calça barrel rosinha paisley Riachuelo; vídeo de calça (textos 880, legenda 1080, sem zoom), seta discreta.
