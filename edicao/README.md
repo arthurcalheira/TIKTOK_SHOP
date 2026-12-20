@@ -45,3 +45,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `vestido_alca_paete/` (18/12): vestido de alça com paetê da Renner (branco); gancho "na loja oficial da Renner no TikTok Shop" e seta final "tá na loja oficial da Renner aqui".
 - `riachuelo_calca_barrel_rosa/` (20/12): calça barrel rosinha paisley Riachuelo; vídeo de calça (textos 880, legenda 1080, sem zoom), seta discreta.
 - `cea_vestido_floral_liberty/` (20/12): vestido floral liberty da C&A (viscose, babado no busto, lastex atrás); gancho "na loja oficial da C&A no TikTok Shop", seta discreta no tamanho e seta final "tá na loja oficial da C&A aqui".
+- `renner_short_saia_liberty/` (20/12): short saia de sarja estampa liberty da Renner (peça de baixo: destaques em 640 e legenda em 520, na blusa; sem zoom); gancho "na loja oficial da Renner no TikTok Shop", seta no tamanho (38/36) e seta final "tá na loja oficial da Renner aqui". Whisper ouviu "Outros dias" onde ela diz "o 36".

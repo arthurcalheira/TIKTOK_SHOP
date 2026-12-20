@@ -1,0 +1,3 @@
+Bruto: Drive 1FLgWcBSTpqlM4noIvvAOKANAf2PlM8oG, bloco A 0–31,53 s → corte 24,73 s.
+Render: FONTDIR=$E/fontes CAP_FROM=3.75 CAP_Y=520 SEM_ZOOM='[[0,99]]' SOMBRA=1.6 renderizar_reel.py (legenda ACIMA dos destaques: em 780 caía em cima do short)
+Máxima: emendar_trechos.py master.mp4 saida '[[0,24.58,0]]' celular → 25,6 s, 26,2 MB.
