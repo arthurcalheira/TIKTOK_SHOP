@@ -1,0 +1,3 @@
+Bruto: IMG_5800.MOV (Drive 1HMoRQBEBOE-K1kz3JTlegx_D1iFADMMJ), bloco A 0–32 s → corte 25,89 s.
+Render: CAP_FROM=2.55 SOMBRA=1.6 CAP_Y2=960 CAP_RANGES='[[11.72,14.97],[22.85,99]]' renderizar_reel.py (config exemplo_config_cea_vestido_floral_liberty_tiktok.py)
+Máxima: emendar_trechos.py master.mp4 saida '[[0,FIM,0]]' celular → 26,89 s, 27,5 MB.
