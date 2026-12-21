@@ -1,4 +1,4 @@
-# 21/12: vestido longo listrado sem forro (praia/resort) — TikTok Shop, máxima direto. Loja não informada: gancho sem loja.
+# 21/12: vestido longo listrado sem forro (praia/resort) — TikTok Shop, máxima direto. Loja: Riachuelo (ela confirmou).
 # Começo "Proposta, amigas, no toli" (incompreensível) cortado: começa em "ele de fato não tem forro". Estampa forte: SOMBRA=2.0.
 import os; exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'config_base.py')).read())
 def troca(seq,novo,after=0.0):
@@ -9,13 +9,13 @@ troca(["ele","de","fato"],"Ele de fato"); troca(["fogo"],"forro,"); troca(["dá"
 troca(["no","sushanko","da","pele"],"um sutiã na cor da pele,"); troca(["no","shortinho"],"um shortinho,")
 troca(["consegue"],"consegue"); troca(["atrás"],"atrás.")
 d["words"]=W
-d["dest"]=[["VESTIDO LONGO LISTRADO\nsem forro, pra usar com biquíni",0,t(["aqui","eu","botei"])-0.1,1150,70],
+d["dest"]=[["VESTIDO LONGO DA RIACHUELO\nlistrado, sem forro, pra usar com biquíni",0,t(["aqui","eu","botei"])-0.1,1150,70],
  ["Bem fluido",t(["aqui","eu","botei"]),t(["eu","tô","com"])-0.1,1150,70],
  ["Uso P · bastante tecido",t(["eu","tô","com"]),t(["e","essa","alcinha"])-0.1,1150,68],
  ["SETAD|confere seu tamanho aqui",t(["eu","tô","com"]),t(["e","essa","alcinha"])-0.1],
  ["Alcinha regulável atrás",t(["e","essa","alcinha"]),t(["mas","é","ideal"])-0.1,1150,68],
  ["Praia, resort e férias",t(["mas","é","ideal"]),"END",1150,70],
- ["SETAD|o vestido tá aqui no carrinho",t(["mas","é","ideal"]),"END"]]
+ ["SETAD|o vestido da Riachuelo tá aqui",t(["mas","é","ideal"]),"END"]]
 d["labels"]=[]; d["rep"]=[]; d["repall"]={}; d["frases"]=[]
 _W2=[]
 for _a,_b,_t in d["words"]:

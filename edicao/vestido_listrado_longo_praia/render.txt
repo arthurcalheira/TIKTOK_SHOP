@@ -1,3 +1,4 @@
 Bruto: pasta Drive 1yoymHDpITXSGCJnsLleNF8h3aUezvcsr (IMG_5228). Bloco A 2,95-fim (sai "Proposta, amigas, no toli") -> 19,33 s. O bruto termina no meio do "baixo": FIM = fim do corte (19,3), não fim da palavra +0,05.
 Render: FONTDIR=$E/fontes CAP_FROM=3.75 SOMBRA=2.0 CAP_Y2=960 CAP_RANGES='[[8.45,10.84],[14.18,99]]' renderizar_reel.py
 Máxima: emendar_trechos.py master.mp4 saida '[[0,19.3,0]]' celular -> 20,3 s, 20,8 MB.
+# 21/12: ela confirmou a loja (Riachuelo) -> gancho "VESTIDO LONGO DA RIACHUELO" e seta final "o vestido da Riachuelo tá aqui".
