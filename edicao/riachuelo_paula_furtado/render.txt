@@ -1,0 +1,5 @@
+Brutos (Drive): conjunto 1uoMJd4Pst7ODolTTja3L8dtvJb4A7g_R | curtinho 1sh9wq3UBhcNmk-YZQ2_toj31ssrZBTPE | floral 1c4UnuoV9Ds_vRfX38Yf5pMwYZP3h6xxP
+Comum: FONTDIR=$E/fontes SOMBRA=2.0 CAP_Y=1350 CAP_Y2=1110 (os 3 renders em paralelo: ~6 min)
+conjunto: CAP_FROM=3.9  CAP_RANGES='[[17.18,19.94],[20.04,99]]' ; FIM 21.98 -> 23 s
+curtinho: CAP_FROM=2.4  CAP_RANGES='[[9.67,13.65],[17.28,99]]'  ; FIM 19.66 -> 21 s
+floral:   CAP_FROM=3.45 CAP_RANGES='[[9.92,99]]'                ; FIM 14.34 -> 15 s
