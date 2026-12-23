@@ -1,0 +1,3 @@
+Bruto: pasta Drive "Saia listra" 11y-bIasBrOO09OND8RleYAXOA00JGZC0 (IMG_5310). Bloco A 0-51,1 -> 40,94 s.
+Render: FONTDIR=$E/fontes CAP_FROM=3.75 SOMBRA=2.0 CAP_Y2=960 CAP_RANGES='[[9.66,14.11],[36.62,99]]' renderizar_reel.py
+Máxima: emendar_trechos.py master.mp4 saida '[[0,40.92,0]]' celular -> 41,9 s, 42,8 MB.
