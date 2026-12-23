@@ -1,0 +1,4 @@
+Bruto: pasta Drive "Calça Riachuelo" 1HAggjXwejl9vzP3esEA06xDBha3n6Gkd (IMG_5407, vlog do dia, 58 s).
+Blocos: 21,86-45,34 | 50,64-53,58 (fora: shopping/filho/maquiagem, blusa da C&A, despedida) -> 19,32 s.
+Render: FONTDIR=$E/fontes CAP_FROM=3.9 CAP_Y=600 SEM_ZOOM='[[0,99]]' SOMBRA=1.6 renderizar_reel.py
+Máxima: emendar_trechos.py master.mp4 saida '[[0,19.28,0]]' celular -> 20,3 s, 20,7 MB.
