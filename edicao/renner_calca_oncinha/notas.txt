@@ -1,0 +1,4 @@
+Bruto: IMG_8083 (Drive 1VvNqd0U9pCIMBzVmvS_weKzVLLKirTAX, 47 s). SP=1.25 cortar_por_fala.py.
+Fora: "quero fazer um vídeo / se estiver nos stories é porque voltou / comenta o link" (8,05-16,28) e o "comenta correndo" do fim (41,86+).
+Ambiente novo: pip install faster-whisper opencv-python-headless; modelo large-v3 (HF_HOME); yunet = face_detection_yunet_2023mar.onnx do opencv_zoo;
+scripts/edicao do analise-conteudos (branch claude/fashion-content-performance-analysis-z2lvqh) + renderizar_reel.py desta pasta.

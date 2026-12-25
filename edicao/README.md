@@ -54,3 +54,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `riachuelo_barrel_danone/` (23/12): barrel rosa Riachuelo tirada de um vlog do dia (só a parte da calça); enquadramento baixo: destaques 480, legenda 600. O "da Nune/Noni/anônimo" do Whisper é **danone** (rosinha danone).
 - `renner_jeans_franjas/` (25/12): Renner, vestido jeans recorte basque e vestido crochetado com franjas; cada um com vídeo falado e vídeo sem fala em takes dinâmicos (~10 s); ganchos com a loja oficial da Renner.
 - `renner_baggy_listrada/` (25/12): Renner, calça baggy listrada rosa goiaba; introdução da sacola sem a calça branca + provador só da listrada; textos na blusa, seta no meio e no fim.
+- `renner_calca_oncinha/` (25/12): Renner, calça de oncinha balloon cropped, provador falado; textos na blusa em 3 alturas (CAP_RANGES), seta em "1,64 m" e no fim. As notas dizem como remontar o ambiente.
