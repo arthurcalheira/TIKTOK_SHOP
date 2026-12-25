@@ -1,0 +1,4 @@
+Brutos (Drive): jeans falado 18_TU0zadnD-WQXkL2Y48JeBjER0eekS- | jeans sem fala 1hYOM8qX37OrYRt6kSA9TasHyJgu3TLY3 | franjas falado 1WwRjIat2SX4gQiD2TshnP_bY8v-CA2oZ | franjas sem fala 1rD8iNJrGldTvsn6InwOkQE5KXW2IC0TB
+Falados: SP=1.25 cortar_por_fala.py. Sem fala: takes do bruto concatenados a 1,3x, áudio mudo:
+  jeans 0.5-2.9 3.9-5.9 6.2-8.0 8.8-10.6 11.4-13.6 13.9-15.75 | franjas 0.5-3.2 3.5-4.9 5.0-7.0 8.0-9.8 11.8-13.9 16.0-18.8
+  (um take por vez com -ss/-t ANTES do -i e depois concat; tudo num filter_complex só estourou a memória)
