@@ -1,0 +1,6 @@
+Farm, 2 vestidos, 4 videos separados (TikTok Shop, MAXIMA)
+1974 azul falado (SP 1.25, 27 s) | 1973 azul sem fala (-ss 0.35 -t 9.5, 1.25x, 7,6 s)
+2050 marrom tule falado (SP 1.25, 19,7 s) | 2051 marrom sem fala (-ss 0.3 -t 7.85, 1.2x, 6,5 s)
+Config: ../exemplo_config_farm_vestidos_tiktok.py cut_words.json azul|marrom|azul_mudo|marrom_mudo
+"Loja oficial" nao foi pedido: seta final "o vestido ta aqui no carrinho".
+Como remontar o ambiente: ver ../renner_calca_oncinha/notas.txt

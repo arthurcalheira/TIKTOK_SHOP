@@ -55,3 +55,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `renner_jeans_franjas/` (25/12): Renner, vestido jeans recorte basque e vestido crochetado com franjas; cada um com vídeo falado e vídeo sem fala em takes dinâmicos (~10 s); ganchos com a loja oficial da Renner.
 - `renner_baggy_listrada/` (25/12): Renner, calça baggy listrada rosa goiaba; introdução da sacola sem a calça branca + provador só da listrada; textos na blusa, seta no meio e no fim.
 - `renner_calca_oncinha/` (25/12): Renner, calça de oncinha balloon cropped, provador falado; textos na blusa em 3 alturas (CAP_RANGES), seta em "1,64 m" e no fim. As notas dizem como remontar o ambiente.
+- `farm_vestidos/` (26/12): Farm, 2 vestidos (azul do Rio e tule marrom de coqueiros), 4 vídeos separados: 2 falados e 2 sem fala. Seta "o vestido tá aqui no carrinho".
