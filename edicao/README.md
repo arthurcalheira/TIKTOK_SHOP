@@ -59,3 +59,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `renner_saida_praia/` (26/12): Renner, saída de praia roxa transpassada, introdução + peça, sem o biquíni; textos grandes acima da cabeça (ela pediu), roupa livre.
 - `havaianas_farm/` (26/12): Havaianas + Farm Rio, unboxing sem fala, takes a 1,3x com close na estampa e contraste reforçado.
 - `renner_blusa_poa_so_blusa/` (26/12): mesma gravação da blusa poá, agora só a blusa (a calça não tem no TikTok Shop); gancho acima da cabeça, destaques sobre a calça preta.
+- `riachuelo_paula_top_saia/` (26/12): collab Riachuelo + Paula Furtado, saia listrada e top em dois vídeos separados; imagem desce no quadro para os textos ficarem acima da cabeça.
