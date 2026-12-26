@@ -56,3 +56,4 @@ Usa o pipeline do repositório `analise-conteudos` (`scripts/edicao/`, padrão e
 - `renner_baggy_listrada/` (25/12): Renner, calça baggy listrada rosa goiaba; introdução da sacola sem a calça branca + provador só da listrada; textos na blusa, seta no meio e no fim.
 - `renner_calca_oncinha/` (25/12): Renner, calça de oncinha balloon cropped, provador falado; textos na blusa em 3 alturas (CAP_RANGES), seta em "1,64 m" e no fim. As notas dizem como remontar o ambiente.
 - `farm_vestidos/` (26/12): Farm, 3 vestidos (azul do Rio, tule marrom de coqueiros e tomara que caia), 6 vídeos separados: 3 falados e 3 sem fala. Seta "o vestido tá aqui no carrinho".
+- `renner_saida_praia/` (26/12): Renner, saída de praia roxa transpassada, introdução + peça, sem o biquíni; textos em y=900 para não cobrir o detalhe dourado.
