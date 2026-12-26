@@ -4,3 +4,5 @@ Farm, 2 vestidos, 4 videos separados (TikTok Shop, MAXIMA)
 Config: ../exemplo_config_farm_vestidos_tiktok.py cut_words.json azul|marrom|azul_mudo|marrom_mudo
 "Loja oficial" nao foi pedido: seta final "o vestido ta aqui no carrinho".
 Como remontar o ambiente: ver ../renner_calca_oncinha/notas.txt
+Depois ela pos mais 2 na mesma pasta (tomara que caia longo de folhagens): config tqc | tqc_mudo, render2.sh
+1989 falado (SP 1.25, 24,4 s) | 1988 sem fala (-ss 0.2 -t 6.8, 1.2x, 5,7 s)
