@@ -1,0 +1,5 @@
+Havaianas + Farm Rio (IMG_5767), unboxing sem fala, 10,8 s, sem som.
+Takes a 1.3x (-ss -t [crop]): 13.7 1.4 | 0.9 2.0 | 4.2 1.8 | 9.9 1.45 | 16.2 1.8 | 19.5 1.4 720:1280:180:300 | 21.0 1.4 648:1152:400:600 | 22.8 2.8
+Contraste (pedido dela), aplicado no cut.mov antes do render:
+curves=all='0/0 0.25/0.19 0.5/0.52 0.75/0.82 1/1',eq=saturation=1.10,unsharp=5:5:0.6:5:5:0  + NITIDEZ=0.25
+Config: ../exemplo_config_havaianas_farm_tiktok.py cut_words.json <fim acumulado de cada take>

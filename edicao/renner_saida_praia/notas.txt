@@ -2,3 +2,4 @@ Saida de praia roxa (pasta "Biquini"): so a saida, introducao + peca. 22 s, SP 1
 Loja deduzida pelo logo da sacola (r no circulo vermelho = Renner); ela nao fala o nome.
 No cut.mov, frames 77 a 89 (biquini saindo da sacola) foram cobertos com IMG_5753 a partir de 59.508 s a 1.25x (13 frames), audio intacto.
 Config: ../exemplo_config_renner_saida_praia_tiktok.py. Ambiente: ver ../renner_calca_oncinha/notas.txt
+26/12: ela pediu os textos grandes em cima da cabeca (gancho y=365, destaques y=325); no meio da roupa achou esquisito.
