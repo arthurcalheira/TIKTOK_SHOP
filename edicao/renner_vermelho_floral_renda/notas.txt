@@ -3,3 +3,5 @@ render.sh 4887 vestido_vermelho 3.95 44.0 1480 1.6
 render.sh 4906 vestido_floral_acetinado 3.45 29.42 1480 2.0
 render.sh 4910 conjunto_renda 6.85 36.80 1480 1.8
 Renda: sem a parte do sutiã, sem link e sem cupom.
+Cor da renda: a correção de pele (cor.py, mascara_pele) confundia o mostarda com pele e deixava a peça marrom. Renderizar com PELE_BMAX=28, com esta linha em cor.py no lugar do limite fixo de 44:
+m*=np.clip((38-a)/8,0,1)*np.clip((float(__import__('os').environ.get('PELE_BMAX','44'))-b)/8,0,1)
