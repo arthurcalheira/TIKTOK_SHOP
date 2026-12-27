@@ -1,5 +1,5 @@
-# 27/12: pasta "Calça Renner premium", dois vídeos separados: wide leg (IMG_0897) e barrel (IMG_0901).
-# uso: EDICAO=... python3 <este> cut_words.json wide|barrel
+# 27/12: pasta "Calça Renner premium", três vídeos separados: wide leg (IMG_0897), barrel (IMG_0901) e reta (IMG_0894, mesma gravação de 29/11, refeita no formato novo).
+# uso: EDICAO=... python3 <este> cut_words.json wide|barrel|reta
 # Textos grandes acima da cabeça (desce.py desce a imagem onde há parede livre); nos trechos bem de perto fica só a legenda, sem texto grande na roupa.
 import json,os,sys
 q=sys.argv[2]
@@ -13,6 +13,16 @@ if q=="wide":
     A=[["SETAD|confere seu tamanho aqui",tm,ci-0.1],["SETAD|a calça tá aqui no carrinho",la,"END"]]
     troca(["amigos"],"amigas,"); i=find(["1"]); W[i:i+2]=[[W[i][0],W[i+1][1],"1%"]]; troca(["premium","olha"],"premium. Olha,"); troca(["dela","ela"],"dela. Ela"); troca(["usar","mais"],"usar mais,"); troca(["reforço","na"],"reforço na")
     troca(["costura"],"costura."); troca(["amplitude","assim","de","perna"],"amplitude, assim, de perna,"); troca(["corpo","isso"],"corpo! Isso",29); troca(["aqui","tá","incrível"],"aqui tá incrível!",30)
+elif q=="reta":
+    n9,um,ar,mb,ol,mo,ci,fo,tr,du,co,se,to,su,na,go=t(["99"]),t(["1"]),t(["que","dá"]),t(["muito","bem"]),t(["olha","como"]),t(["ela","tem","modelagem"]),t(["cintura"]),t(["ela","foi"]),t(["a","trama"]),t(["dando"]),t(["as","costuras"]),t(["a","sensação"]),t(["um","toque"]),t(["super","macia"]),t(["não","é","aquele"]),t(["gente","que","coisa"])
+    L=[["RETA PREMIUM DA RENNER\nolha como fica lindo o bumbum",0,3.25,Y,60],["99% algodão",3.3,um,Y,70],["1% de elastano",um,ar+0.35,Y,70],["Aquele ajuste no corpo",ar+0.4,7.95,Y,62],
+     ["Modelagem reta",mo,12.95,Y,70],["Bem retinha na perna",13.05,14.95,Y,66],["Pensada pra durar mais",fo,21.4,Y,62],["Mais durabilidade",23.15,co,Y,70],["Costuras com reforço",co,25.85,Y,66],
+     ["Sensação ao vestir",se,to-0.1,Y,68],["Toque que abraça",to,su-0.05,Y,70],["Super macia",su,na,Y,70],["Não é jeans áspero",na,37.05,Y,68]]
+    A=[["SETAD|confere seu tamanho aqui",ci,fo-0.1],["SETAD|a calça tá aqui no carrinho",go,"END"]]
+    for a_ in ("99","1"): i=find([a_]); W[i:i+2]=[[W[i][0],W[i+1][1],a_+"%"]]
+    troca(["ajuste","gente","muito"],"ajuste, gente, veste muito"); troca(["atrás","olha"],"atrás. Olha"); troca(["bumbum","ela"],"bumbum! Ela"); troca(["reta","bem","bem","retinho"],"reta, bem retinho"); troca(["não","comprimento"],"no comprimento")
+    troca(["perna","a"],"perna. A"); troca(["lindíssima","cintura"],"lindíssima, gente, cintura"); troca(["alta","e","assim"],"alta. E assim"); troca(["a","trama","muito","mais","fechada","dando"],"a trama é muito mais fechada, dando"); troca(["feita","e","o"],"feita. E o",28)
+    troca(["assim","que","abraça"],"assim, que abraça"); troca(["áspero","duro","grosseiro"],"áspero, duro, grosseiro."); troca(["vontade","de","só"],"vontade só de")
 else:
     n9,um,ar,mu,na,co,tq,ar2,se,cu,ca,sb,pc,al,be,me=t(["99"]),t(["1"]),t(["para","dar"]),t(["você","vê"]),t(["que","não","achata"]),t(["a","cor"]),t(["o","toque"]),t(["essa","daqui"]),t(["ela","é","mais"]),t(["mais","curtinha"]),t(["esse","cavalo"]),t(["sobrou"]),t(["é","um","comprimento"]),t(["1"],25),t(["ela","é","bem"]),t(["mas","me"])
     L=[["BARREL PREMIUM DA RENNER\nque não achata o bumbum",0,n9,Y,60],["99% algodão",n9,um,Y,70],["1% de elastano",um,ar,Y,70],["Arremate na modelagem",ar,8.15,Y,62],["Mais ampla",mu+0.25,na,Y,70],["Não achata o bumbum",na,co,Y,66],["Cor bonita",co,tq,Y,70],["Toque bonito no corpo",tq,ar2,Y,64],
