@@ -1,0 +1,5 @@
+Fontes: IMG_4887 (vermelho), IMG_4906 (floral), IMG_4910 (renda). IMG_4883 (abertura com a sacola e as três peças) ficou de fora.
+render.sh 4887 vestido_vermelho 3.95 44.0 1480 1.6
+render.sh 4906 vestido_floral_acetinado 3.45 29.42 1480 2.0
+render.sh 4910 conjunto_renda 6.85 36.80 1480 1.8
+Renda: sem a parte do sutiã, sem link e sem cupom.
