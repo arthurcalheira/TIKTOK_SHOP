@@ -1,6 +1,6 @@
 # uso: bash render.sh DIR NOME CAP_FROM FIM CAP_Y SOMBRA
 S=/tmp/claude-0/s/099323467776/scratchpad; E=/tmp/claude-0/s/099323467776/scratchpad/pipe/scripts/edicao; cd $S/poa2/$1
-set -a; . $E/padrao.env; set +a; export FONTDIR=$E/fontes CAP_FROM=$3 SOMBRA=$6 CAP_Y=$5 TOPO_SEGURO=210
+set -a; . $E/padrao.env; set +a; export FONTDIR=$E/fontes CAP_FROM=$3 SOMBRA=$6 CAP_Y=$5 TOPO_SEGURO=210 PELE_DB=0 PELE_DA=0   # ombro de fora: a correção de pele deixava os braços rosados
 O=$S/entregas/$2_tiktok_MAXIMA.mp4
 python3 $E/renderizar_reel.py cut.mov cut_words.json yunet.onnx master.mp4 > render.log 2>&1 || { echo FALHOU; tail -3 render.log; echo FIM; exit 1; }
 python3 $E/emendar_trechos.py master.mp4 $O "[[0,$4,0]]" celular 2>&1 | tail -1
