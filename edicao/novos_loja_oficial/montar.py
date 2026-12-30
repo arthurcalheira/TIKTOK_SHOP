@@ -2,7 +2,7 @@
 # uso: python3 montar.py NOME DIR transcricao.log     (DIR tem in/A.mov, A.wav, yunet.onnx; NOME é uma chave de pecas.py)
 # Sai em DIR: cut0.mov (corte), cut.mov (imagem descida só onde há parede livre acima da cabeça), cut_words.json, params.txt
 import sys,os,re,json,wave,subprocess as sp,numpy as np,cv2
-nome,D,log=sys.argv[1:4]; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+nome,D,log=sys.argv[1:4]; sys.path.insert(0,os.environ.get("PECAS") or os.path.dirname(os.path.abspath(__file__)))   # PECAS=pasta de outro pecas.py
 from pecas import P
 p=P[nome]; SP=1.25; FPS=30
 w=wave.open(f"{D}/A.wav"); x=np.frombuffer(w.readframes(w.getnframes()),np.int16).astype(float); n=len(x)//160
