@@ -53,7 +53,7 @@ while cap.grab():
         if r is not None: z=max(r,key=lambda z:z[2]*z[3])*3; X.append(i); T.append(z[1]-.28*z[3])
     i+=1
 N=i; top=np.interp(np.arange(N),X,T); low=np.array([top[max(0,j-4):j+5].min() for j in range(N)])
-F=24; LIVRE=34; juntas=sorted({c(a) for a,_ in p["blocos"]}); alvo=np.full(N,np.nan); dest=[]
+F=p.get("faixa",24); LIVRE=p.get("livre",34); DMAX=p.get("dmax",250); juntas=sorted({c(a) for a,_ in p["blocos"]}); alvo=np.full(N,np.nan); dest=[]
 for q,a,b,tam in p["dest"]:
     A=c(a); B=N/FPS if b=="END" else c(b)-.1; prec=355 if "\n" in q else 298
     j=np.arange(int(A*FPS),min(N,int(B*FPS))); ok=low[j]>=np.where(low[j]>=prec,-999,LIVRE)
@@ -65,7 +65,7 @@ for q,a,b,tam in p["dest"]:
         k=max(m,k+1)
     k,m=melhor
     if (m-k)/FPS<.65: print("FORA (cabeça no topo):",q.replace("\n"," / "),round(A,2)); continue
-    d=np.clip(prec-low[j[k:m]].min(),0,250); alvo[j[k]:j[m-1]+1]=d
+    d=np.clip(prec-low[j[k:m]].min(),0,DMAX); alvo[j[k]:j[m-1]+1]=d
     if low[j[k:m]].min()+d<prec-25: print("APERTADO:",q.replace("\n"," / "),int(low[j[k:m]].min()+d))
     A2=A if k==0 else j[k]/FPS; fim="END" if (b=="END" and m==len(ok)) else round(j[m-1]/FPS,3) if m<len(ok) else round(B,3)
     dest.append([q,round(A2,3) if A2>.05 else 0,fim,200,tam])
@@ -82,7 +82,9 @@ while k<N:
 alvo=np.where(low<LIVRE-6,0,alvo); g=np.exp(-.5*(np.arange(-14,15)/6)**2); g/=g.sum(); des=np.zeros(N); lim=[int(z*FPS) for z in juntas]+[N]
 for a,b in zip(lim,lim[1:]):
     if b>a: z=np.pad(alvo[a:b],14,mode="edge"); des[a:b]=np.convolve(z,g,"valid")
-ruim=[round(j/FPS,2) for j in range(N) if des[j]>12 and top[j]<18]
+for a,b in p.get("zera",[]):   # trecho em que o cabelo encosta no topo: sem descer, e volta suave em 0,4 s
+    a,b=c(a),c(b); q=np.arange(N)/FPS; r=np.clip((q-b)/.4,0,1); r=r*r*(3-2*r); des=np.where(q<a,des,des*np.where(q<b,0,r))
+ruim=[round(j/FPS,2) for j in range(N) if des[j]>12 and top[j]<LIVRE-16]
 if ruim: print("CABELO PODE ESTICAR em",ruim[0],"-",ruim[-1],len(ruim))
 i_=sp.Popen(["ffmpeg","-v","error","-i",f"{D}/cut0.mov","-f","rawvideo","-pix_fmt","yuv444p","-r","30","-"],stdout=sp.PIPE); w_,h=1080,1920
 o=sp.Popen(["ffmpeg","-v","error","-y","-f","rawvideo","-pix_fmt","yuv444p","-s","1080x1920","-r","30","-i","-","-i",f"{D}/cut0.mov","-map","0:v","-map","1:a","-c:v","libx264","-crf","12","-preset","veryfast","-pix_fmt","yuv420p","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-c:a","copy",f"{D}/cut.mov"],stdin=sp.PIPE)
